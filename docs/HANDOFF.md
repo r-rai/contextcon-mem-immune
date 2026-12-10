@@ -19,5 +19,5 @@ Keep this file under 60 lines (gate warns above 80 lines; never delete the requi
 
 ## Recent Decisions & Changed Files
 - [CP0] Bootstrapped `/home/ravi/hackathons/contextcon-mem-immune` (`multiday` · `web-live-url`), committed clean harness, and added `mko_tkn_` + `yugabyte.cloud` secret patterns in `scripts/secret-patterns.txt`.
-- [CP0] Selected **MEM-IMMUNE** (Theme 07: Best Auditability — Autonomous Enterprise Procurement & Compliance): FIDES + CanaryRAG + Bayesian BeliefCourt + PODS '25 WSMS CTE + SpreadLine/Memory Sandbox/SVS/Loops/HaLLMark.
+- [CP0] Refined **MEM-IMMUNE** around ContextCon's *"Remember Everything"* thesis: dual `memory_promote` self-learning loops (precedents + Antibody Vaccination blocking Decision `#13` at Hop 1, never erasing history via `memory_update`), exact Meko MCP v2.1+ primitives + drop-in `/mcp` guardrail proxy, live `RedTeamBar`, `SHA-256` `artifact_put` Audit Certificate, YugabyteDB ACID TOCTOU defense, and 2-surface UI (`OutbreakCanvas` + `AuditReceiptDrawer`).
 - [CP0] Stack locked: FastAPI (Python) + Next.js (TS) + YugabyteDB/Postgres + Meko MCP (`cloud|local|replay`) + MiniMax (dev) / Gemini (submission).

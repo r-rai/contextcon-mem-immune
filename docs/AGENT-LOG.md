@@ -21,3 +21,4 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
 ## Milestone & Review History
 
 - **[CP0]:** Repository initialized from `hackathon-agent-kit`.
+- **[CP0 Ideation Review]:** Refined docs/SPEC.md & docs/GOALS.md to center ContextCon's self-learning shared memory thesis (Antibody memory_promote vaccination loop, /mcp guardrail proxy, live Red-Team RFP box, SHA-256 artifact_put certificate, and 2-view UI consolidation).

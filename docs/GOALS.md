@@ -5,7 +5,7 @@ Write verifiable end states backed by an executable command, committed artifact,
 ## Checkpoint Schedule
 - **CP0 (Day 1 PM — Dec 10, 2026):** 4-stage research funnel + conflict table, 4-mechanism Paper-to-Toy provenance, and frozen-contract plan drafted in `docs/SPEC.md` and reviewed by `architect`.
 - **CP1 (Day 2 — Dec 12, 2026):** Walking skeleton (`FastAPI` + `Next.js` + `YugabyteDB/Postgres` + `MekoClient`), live Meko + MiniMax/Gemini provider pings PASS, first remote push & green CI (`verify.yml`), tagged `rc-1`.
-- **CP2 (Days 3–4 Mid-Sprint — Dec 14–16, 2026):** Parallel 3-worker native build (all 4 deterministic engines + SpreadLine/Memory Sandbox/SVS/Loops UI + 12 seeded procurement decisions) + independent `judge-auditor` review + `/usage` check + scope trim, tagged `rc-2`.
+- **CP2 (Days 3–4 Mid-Sprint — Dec 14–16, 2026):** Parallel 3-worker native build (all 4 deterministic engines + `/mcp` guardrail proxy + 2-surface `OutbreakCanvas`/`AuditReceiptDrawer` + `RedTeamBar` + 13 seeded procurement decisions proving Antibody `memory_promote` herd immunity) + independent `judge-auditor` review + `/usage` check + scope trim, tagged `rc-2`.
 - **CP3 (Freeze — Jan 15, 2027, T-48h):** `freeze` tag + Gemini high-quality verification pass + fresh-clone dry run (`bash scripts/quickstart.sh` in `/tmp/fresh-check`) + `docs/DEMO-SCRIPT.md` + Take-1 backup video (<5 min).
 - **CP4 (Submit — Jan 17, 2027 by 09:00 PM IST, >=2h before 11:00 PM IST cutoff):** Final `judge-auditor` pass + presentation deck PDF (`<= 5 MB`) + `cleanup-for-submit.sh --apply` + `VERIFY_SUBMIT=1 bash scripts/verify.sh` pass + final HackerEarth publish.
 
@@ -18,14 +18,14 @@ Write verifiable end states backed by an executable command, committed artifact,
 
 ## Tier 2 — Contract, Provider Ping & Backend Gate (Worker 1)
 - [ ] By **CP1**: Live Meko (`mcp.mekodata.ai/mcp` or local `meko serve`), YugabyteDB/Postgres (`SELECT 1`), and LLM (`minimax` dev / `gemini` submit) pings succeed and are recorded in `docs/HANDOFF.md`.
-- [ ] Deterministic core engines (`fides_canary.py`, `belief_court.py`, `wsms_blame.py` `WITH RECURSIVE` CTE) execute in `<50ms` with zero LLM calls.
+- [ ] Deterministic core engines (`fides_canary.py`, `belief_court.py`, `wsms_blame.py` `WITH RECURSIVE` CTE, `antibody_synth.py`) and `/mcp` guardrail proxy (`meko_immune_mcp.py`) execute in `<50ms` with zero LLM calls.
 - [ ] Core pipeline satisfies `docs/SPEC.md` §3 timeout & cost contract (`<300ms` progressive stage pills, `10s` hard external timeout, `fallbackUsed: true` seeded fallback on missing keys or timeout).
-- [ ] Offline smoke tests (`pytest -q`) pass with `0` failures in-process with no running server, DB, or live API keys.
+- [ ] Offline smoke tests (`pytest -q`) pass with `0` failures in-process with no running server, DB, or live API keys (covering all 13 decisions, `/mcp` proxy parity, and `SHA-256` Audit Certificate verification).
 
 ## Tier 3 — Deliverable & Demo Gate (Workers 2 & 3)
 - [ ] By **CP1**: Hosted staging/live URL returns HTTP `200`.
 - [ ] Desktop (`1440x900`) and mobile (`390x844`) views render above the fold in `<3s` with `0` horizontal overflow, `0` console errors, and `0` failed `4xx/5xx` requests.
-- [ ] Clicking `Demo Mode` loads Decision #10 SpreadLine outbreak view, allows 1-click Memory Sandbox quarantine + Trace & Resume replay flipping the Loops DNA strip red -> green, and exports an Audit Receipt (`artifact_put`) with `<300ms` initial feedback.
+- [ ] Clicking `Demo Mode` loads Decision `#10` in `OutbreakCanvas`; 1-click **Quarantine (`memory_update`) -> Replay (`conversation_get`) -> Mint Antibody (`memory_promote`)** flips the verdict strip red -> green, blocks Decision `#13` (and live `RedTeamBar` adversarial input) at Hop 1 in `<300ms`, and verifies the `SHA-256` hash-chained Audit Certificate (`artifact_put`).
 - [ ] 3 host-verified screenshots copied into `docs/assets/01-hero.png`, `02-workflow.png`, `03-result.png`.
 
 ## Bounded `/goal` Recipes
