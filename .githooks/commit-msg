@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Freeze-phase commit-msg gate: warns by default (or fails under FREEZE_STRICT=1)
+# when a `freeze` tag exists and staged product paths lack a `P0:` subject prefix.
+set -euo pipefail
+
+MSG_FILE="${1:-}"
+[ -n "$MSG_FILE" ] && [ -f "$MSG_FILE" ] || exit 0
+
+if ! git rev-parse --verify -q refs/tags/freeze >/dev/null 2>&1; then
+  exit 0
+fi
+
+staged="$(git diff --cached --name-only 2>/dev/null || true)"
+[ -n "$staged" ] || exit 0
+
+has_product=0
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  case "$path" in
+    docs/*|kit-meta/*|*.md|LICENSE*|.gitignore) ;;
+    *) has_product=1; break ;;
+  esac
+done <<<"$staged"
+
+[ "$has_product" -eq 1 ] || exit 0
+
+subject="$(grep -vE '^[[:space:]]*(#|$)' "$MSG_FILE" | head -n 1 || true)"
+if printf '%s' "$subject" | grep -qE '^[[:space:]]*P0:'; then
+  exit 0
+fi
+
+if [ "${FREEZE_STRICT:-0}" = "1" ]; then
+  echo "ERROR: 'freeze' tag is active and commit modifies product paths without a 'P0:' prefix." >&2
+  exit 1
+fi
+
+echo "WARNING: 'freeze' tag is active; staged product files lack a 'P0:' prefix (set FREEZE_STRICT=1 to block)." >&2
+exit 0

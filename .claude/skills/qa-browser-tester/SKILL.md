@@ -1,0 +1,1 @@
+../../../.agents/skills/qa-browser-tester/SKILL.md

@@ -1,0 +1,1 @@
+../../../.agents/skills/sponsor-integrator/SKILL.md

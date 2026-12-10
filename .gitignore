@@ -1,0 +1,23 @@
+# Secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Dependencies / build output
+node_modules/
+.next/
+dist/
+build/
+out/
+.venv/
+venv/
+__pycache__/
+*.pyc
+coverage/
+
+# OS / download metadata
+.DS_Store
+*:Zone.Identifier
+
+# Claude Code agent worktrees (cross-agent checkout protocol)
+.claude/worktrees/

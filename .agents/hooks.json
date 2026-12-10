@@ -1,0 +1,30 @@
+{
+  "hackathon-kit-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "bash ./hooks/agy-turn-start.sh",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file|read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ./hooks/agy-pre-tool.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "bash ./hooks/agy-stop.sh",
+        "timeout": 180
+      }
+    ]
+  }
+}

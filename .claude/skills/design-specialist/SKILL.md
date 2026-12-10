@@ -1,0 +1,1 @@
+../../../.agents/skills/design-specialist/SKILL.md

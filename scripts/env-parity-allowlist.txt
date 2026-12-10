@@ -1,0 +1,38 @@
+# Non-secret runtime/CI/harness environment variables ignored by verify.sh .env.example parity checks.
+# Add project-specific test-internal variables in a root .verify-env-allowlist file.
+PATH
+HOME
+USER
+PWD
+SHELL
+TERM
+LANG
+LC_ALL
+TZ
+CI
+GITHUB_ACTIONS
+NODE_ENV
+PORT
+HOST
+PYTHONPATH
+VIRTUAL_ENV
+PYTHONDONTWRITEBYTECODE
+PYTHONUNBUFFERED
+PROJECT_ROOT
+CLAUDE_PROJECT_DIR
+VERIFY_FAST
+VERIFY_SUBMIT
+VERIFY_SECRETS_ONLY
+VERIFY_ENV_STRICT
+FREEZE_STRICT
+NODE_BIN
+NVM_DIR
+DEBUG
+LOG_LEVEL
+# Vite / Astro / SvelteKit built-in import.meta.env keys
+DEV
+PROD
+SSR
+MODE
+BASE_URL
+SITE

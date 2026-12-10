@@ -1,0 +1,71 @@
+# Full 0-token gate on every push/PR. Auto-detects npm/pnpm/yarn/bun and pip/uv.
+name: verify
+on:
+  push:
+  pull_request:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: oven-sh/setup-bun@v2
+        if: hashFiles('**/bun.lock', '**/bun.lockb') != ''
+      - name: Install dependencies
+        run: |
+          corepack enable
+          for d in . frontend backend; do
+            [ -d "$d" ] || continue
+            if [ -f "$d/pnpm-lock.yaml" ]; then
+              (cd "$d" && pnpm install --frozen-lockfile)
+            elif [ -f "$d/bun.lock" ] || [ -f "$d/bun.lockb" ]; then
+              (cd "$d" && bun install --frozen-lockfile)
+            elif [ -f "$d/yarn.lock" ]; then
+              (cd "$d" && yarn install --frozen-lockfile)
+            elif [ -f "$d/package-lock.json" ]; then
+              (cd "$d" && npm ci)
+            elif [ -f "$d/package.json" ]; then
+              (cd "$d" && npm install)
+            fi
+            if [ -f "$d/uv.lock" ]; then
+              python -m pip install --quiet uv
+              (cd "$d" && uv sync --frozen && uv pip install --quiet pytest)  # verify.sh runs $d/.venv/bin/python
+            elif [ -f "$d/requirements.txt" ]; then
+              python -m pip install -r "$d/requirements.txt"
+            elif [ -f "$d/pyproject.toml" ]; then
+              if grep -Eq '^\[(project|build-system)\]' "$d/pyproject.toml"; then
+                python -m pip install -e "$d"
+              fi
+            fi
+          done
+          python -m pip install --quiet pytest
+      - name: Gate self-test
+        run: bash scripts/test-gate.sh
+      - name: Full verification gate
+        run: bash scripts/verify.sh
+  quickstart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: oven-sh/setup-bun@v2
+        if: hashFiles('**/bun.lock', '**/bun.lockb') != ''
+      - name: Run scripts/quickstart.sh on clean checkout (no caches)
+        run: |
+          if [ -f scripts/quickstart.sh ]; then
+            bash scripts/quickstart.sh
+          else
+            echo "::warning::No scripts/quickstart.sh present; the clean-checkout Quickstart was NOT exercised in CI."
+          fi
