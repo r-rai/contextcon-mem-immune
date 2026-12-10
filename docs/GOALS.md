@@ -1,36 +1,36 @@
-# Machine-Checkable Hackathon Goals (copied from `templates/GOALS-TEMPLATE.md` to `docs/GOALS.md` at kickoff)
+# Machine-Checkable Hackathon Goals — MEM-IMMUNE (`contextcon-mem-immune`)
 
-Write verifiable end states backed by an executable command, committed artifact, or host-verified browser screenshot — never vague process prompts. Log `/usage` (5h and weekly %) in `docs/AGENT-LOG.md` at every checkpoint (`CP0`–`CP4`).
+Write verifiable end states backed by an executable command, committed artifact, or host-verified browser screenshot — never vague process prompts. Log `/usage` (5h and weekly %) and LLM/Meko token spend in `docs/AGENT-LOG.md` at every checkpoint (`CP0`–`CP4`).
 
 ## Checkpoint Schedule
-- **CP0 (Day 1 AM — [date]):** 4-stage research funnel (3-scout parallel fan-out -> 5 quirky ideas -> 2–3 merges) + conflict table & contracts locked in `docs/SPEC.md`
-- **CP1 (Day 1 PM — [date]):** Walking skeleton + live provider/mechanism ping + first remote push & green CI (`verify.yml`), tagged `rc-1`
-- **CP2 (Days 2–3 Mid-Sprint — [date]):** Parallel 3-worker native build + independent `judge-auditor` review + `/usage` weekly quota check + scope trim, tagged `rc-2`
-- **CP3 (Day 3/4 Freeze, T-24h to T-12h — [date]):** `freeze` tag + fresh-clone dry run (`bash scripts/quickstart.sh` / `README.md` Quickstart in `/tmp/fresh-check`) + `docs/DEMO-SCRIPT.md` + Take-1 backup video
-- **CP4 (Day 4/5 Submit, T-4h to T-2h — [date], submit >=2h early):** Final `judge-auditor` pass + deck PDF (`<= 5 MB`) + `cleanup-for-submit.sh --apply` + `VERIFY_SUBMIT=1 bash scripts/verify.sh` pass + final submit
+- **CP0 (Day 1 PM — Dec 10, 2026):** 4-stage research funnel + conflict table, 4-mechanism Paper-to-Toy provenance, and frozen-contract plan drafted in `docs/SPEC.md` and reviewed by `architect`.
+- **CP1 (Day 2 — Dec 12, 2026):** Walking skeleton (`FastAPI` + `Next.js` + `YugabyteDB/Postgres` + `MekoClient`), live Meko + MiniMax/Gemini provider pings PASS, first remote push & green CI (`verify.yml`), tagged `rc-1`.
+- **CP2 (Days 3–4 Mid-Sprint — Dec 14–16, 2026):** Parallel 3-worker native build (all 4 deterministic engines + SpreadLine/Memory Sandbox/SVS/Loops UI + 12 seeded procurement decisions) + independent `judge-auditor` review + `/usage` check + scope trim, tagged `rc-2`.
+- **CP3 (Freeze — Jan 15, 2027, T-48h):** `freeze` tag + Gemini high-quality verification pass + fresh-clone dry run (`bash scripts/quickstart.sh` in `/tmp/fresh-check`) + `docs/DEMO-SCRIPT.md` + Take-1 backup video (<5 min).
+- **CP4 (Submit — Jan 17, 2027 by 09:00 PM IST, >=2h before 11:00 PM IST cutoff):** Final `judge-auditor` pass + presentation deck PDF (`<= 5 MB`) + `cleanup-for-submit.sh --apply` + `VERIFY_SUBMIT=1 bash scripts/verify.sh` pass + final HackerEarth publish.
 
 ## Tier 1 — Code, Compliance & Evidence-Integrity Gate (0 Tokens)
 - [ ] `bash scripts/verify.sh` exits `0` (zero secrets, zero placeholders, intact `docs/HANDOFF.md` sections, clean typecheck & build).
 - [ ] By **CP1**: Remote branch pushed and `.github/workflows/verify.yml` passes green.
-- [ ] By **CP3**: Fresh-clone dry run executes `bash scripts/quickstart.sh` (or `README.md` Quickstart) verbatim in `/tmp/fresh-check` with exit `0`.
-- [ ] **Evidence-Integrity:** Every metric in `README.md` or slides is backed by a committed artifact and a `--check` regenerator script; any pre-recorded fallback is visibly labeled `"Recorded Run"`.
-- [ ] At **CP4**: `VERIFY_SUBMIT=1 bash scripts/verify.sh` exits `0` (zero `[bracket]` tokens, images present, `## Verified Metrics` artifacts committed, `.env.example` parity checked, `LICENSE` present if OSS).
+- [ ] By **CP3**: Fresh-clone dry run executes `bash scripts/quickstart.sh` verbatim in `/tmp/fresh-check` with exit `0`.
+- [ ] **Evidence-Integrity:** Every metric in `README.md` or slides is backed by a committed artifact in `docs/evidence/` and passes `python3 scripts/app/verify_metrics.py --check`; any pre-recorded fallback is visibly labeled `"Recorded Run"`.
+- [ ] At **CP4**: `VERIFY_SUBMIT=1 bash scripts/verify.sh` exits `0` (zero placeholder brackets, images present, `## Verified Metrics` artifacts committed, `.env.example` parity checked, `LICENSE` present if OSS).
 
 ## Tier 2 — Contract, Provider Ping & Backend Gate (Worker 1)
-- [ ] By **CP1**: Live provider / sponsor API ping succeeds (or pivot recorded in `docs/HANDOFF.md`).
-- [ ] Core pipeline satisfies `docs/SPEC.md` §3 timeout & cost contract (`<10s` interactive HTTP with `<300ms` progressive feedback, or `180–300s` batch/CLI with spend cap).
-- [ ] Missing external API key triggers deterministic seeded fallback without crashing (`fallbackUsed: true`).
-- [ ] Offline smoke tests (`npm run test:smoke` / `pnpm test:smoke` / `pytest -q`) pass with `0` failures in-process with no running server or live keys.
+- [ ] By **CP1**: Live Meko (`mcp.mekodata.ai/mcp` or local `meko serve`), YugabyteDB/Postgres (`SELECT 1`), and LLM (`minimax` dev / `gemini` submit) pings succeed and are recorded in `docs/HANDOFF.md`.
+- [ ] Deterministic core engines (`fides_canary.py`, `belief_court.py`, `wsms_blame.py` `WITH RECURSIVE` CTE) execute in `<50ms` with zero LLM calls.
+- [ ] Core pipeline satisfies `docs/SPEC.md` §3 timeout & cost contract (`<300ms` progressive stage pills, `10s` hard external timeout, `fallbackUsed: true` seeded fallback on missing keys or timeout).
+- [ ] Offline smoke tests (`pytest -q`) pass with `0` failures in-process with no running server, DB, or live API keys.
 
 ## Tier 3 — Deliverable & Demo Gate (Workers 2 & 3)
 - [ ] By **CP1**: Hosted staging/live URL returns HTTP `200`.
 - [ ] Desktop (`1440x900`) and mobile (`390x844`) views render above the fold in `<3s` with `0` horizontal overflow, `0` console errors, and `0` failed `4xx/5xx` requests.
-- [ ] Clicking `Demo Mode` completes the happy path with `<300ms` initial UI feedback and visible "Before -> After" proof.
+- [ ] Clicking `Demo Mode` loads Decision #10 SpreadLine outbreak view, allows 1-click Memory Sandbox quarantine + Trace & Resume replay flipping the Loops DNA strip red -> green, and exports an Audit Receipt (`artifact_put`) with `<300ms` initial feedback.
 - [ ] 3 host-verified screenshots copied into `docs/assets/01-hero.png`, `02-workflow.png`, `03-result.png`.
 
 ## Bounded `/goal` Recipes
 - **Antigravity (`/goal`)**: Use for multi-step build + verification slices on Gemini Ultra 5x (`bash scripts/verify.sh` + deliverable QA).
 - **Claude Code (`/goal` — use sparingly on Claude Pro; never `/loop`)**:
   ```text
-  /goal VERIFY_FAST=1 bash scripts/verify.sh and smoke tests both exit 0 with 0 failures.
+  /goal VERIFY_FAST=1 bash scripts/verify.sh and pytest -q both exit 0 with 0 failures.
   ```

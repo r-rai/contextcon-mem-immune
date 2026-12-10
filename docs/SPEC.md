@@ -1,53 +1,69 @@
-# Hackathon Specification (copied from `templates/SPEC-TEMPLATE.md` to `docs/SPEC.md` at kickoff)
+# Hackathon Specification — MEM-IMMUNE (`contextcon-mem-immune`)
 
 ## 1. CP0 Rules, Track Archetype & Judging Digest
-- **Hackathon Name & Deadline:** [Event Name] — [Date/Time + Timezone] (internal submit target: deadline − 2h)
-- **Format & Deliverable Profile:** `multiday` · `web-live-url`
-- **CP0 Sources Digested:** [Official Rubric URL/Doc] · [Participant Guide] · [Organizer Explainer Video(s)] · [FAQ]
+- **Hackathon Name & Deadline:** ContextCon: Remember Everything (Meko by YugabyteDB on HackerEarth) — **Jan 17, 2027, 11:00 PM IST** (internal submit target: **Jan 17, 2027, 09:00 PM IST** — >=2h before earliest listed cutoff).
+- **Format & Deliverable Profile:** `multiday` · `web-live-url` (plus <5 min demo video, presentation deck, and public GitHub repo per HackerEarth Submission Guide).
+- **CP0 Sources Digested:** `https://www.hackerearth.com/lp/challenges/contextcon` · `https://www.hackerearth.com/community/challenges/hackathon/contextcon-remember-everything/` · `https://mekodata.ai` · `https://github.com/yugabyte/meko` · `https://github.com/yugabyte/meko-skills`.
 - **Rules Conflict Table (*written rules win over verbal/video answers*):**
   | Topic | Written Rule | Verbal / Video / FAQ Note | Controlling Rule |
   | :--- | :--- | :--- | :--- |
-  | [e.g., Pre-existing code / AI disclosure] | [Exact rule] | [Clarification] | [Written rule] |
+  | Submission deadline timezone | HackerEarth challenge header displays `Nov 7, 2026 – Jan 17, 2027, 11:00 PM Asia/Kolkata` | Landing page lists `Jan 17, 2027 11:59 PM PT` | Treat **Jan 17, 2027 11:00 PM IST** as the hard deadline (internal target **09:00 PM IST**) |
+  | Eligibility, team size & stack | Solo (1) to 4 members, 18+ worldwide; free entry; no programming language restrictions | Admin confirmed in Discussion tab: any language allowed; synthetic data required where sensitive | Solo build; 100% synthetic enterprise procurement corpus; zero real PII |
+  | Meko MCP tool payload & auth | `mcp.mekodata.ai/mcp` v2.1.0+ removed per-tool `scope` arguments; headless agents require `MEKO_API_KEY` Bearer header | OAuth works only in interactive desktop/web clients; local `yugabyte/meko` binary shares exact wire format | Omit `scope` from all MCP payloads; authenticate via Bearer key in Cloud mode and test CI offline against local `meko` |
 - **Optional Track Toggles:**
-  - **Sponsor Tracks (Max 2):** `[Enabled / None]`
-  - **Devpost Copy:** `[Required / Optional]`
-  - **Hosted Live URL:** `[Required / Optional]`
-- **Primary Track:** [Main Prize Track]
-- **Stacked Sponsor / Model Tracks (Max 2 — ping live by CP1):**
-  1. [Provider / Sponsor #1 — core integration point — key obtained? Y/N — CP1 live ping PASS?]
-  2. [Provider / Sponsor #2 — core integration point — key obtained? Y/N — CP1 live ping PASS?]
+  - **Sponsor Tracks (Max 2):** `Enabled` — Meko Context Engine / YugabyteDB (mandatory platform + Special Award: **Best Use of Shared Memory — $1,000**)
+  - **Devpost Copy:** `Optional` (submission via HackerEarth `Submit Now` form: Demo Video <5m, Presentation Deck, Demo Link, Repository URL)
+  - **Hosted Live URL:** `Required` (Demo Link in HackerEarth Submission Guide)
+- **Primary Track:** **Theme 07 — Best Auditability: Show Your Work** *(also competing for Grand Prize $4,000, Runner-Up $2,500, Second Runner-Up $1,500, and Special Award: Best Use of Shared Memory $1,000)*.
+- **Stacked Sponsor / Model Integrations (Max 2 — ping live by CP1):**
+  1. **Meko Context Engine + YugabyteDB** — core multi-agent memory, 4 governed datapacks, `memory_promote`, `context_search`, `knowledgebase_search`, `artifact_put`, `track_token_usage`, Trace & Resume + YugabyteDB/Postgres SQL relational lineage/belief/canary tables — key obtained? Pending — CP1 live ping PASS? Pending.
+  2. **Dual LLM Adapter (`MiniMax` dev / `Gemini` submission)** — structured-output agent reasoning via `LLM_PROVIDER=minimax|gemini` — keys obtained? Yes (user-held) — CP1 live ping PASS? Pending.
 - **Judging Criteria (copy exact event wording & weights; `judge-auditor` scores against these):**
-  - [Criterion 1 (weight)]: [How we score full marks]
-  - [Criterion 2 (weight)]: [How we score full marks]
-  - [Criterion 3 (weight)]: [How we score full marks]
+  - **Use of Meko (30%):** Full primitive depth across 4 governed datapacks (`dp-vendor-intake`, `dp-sec-compliance`, `dp-finance-limits`, `dp-legal-clauses`), private-to-shared `memory_promote` governance, YugabyteDB/Postgres SQL blended with hybrid context, decision traces + Trace & Resume, `artifact_put` audit bundles, and `track_token_usage` telemetry.
+  - **Impact & Usefulness (25%):** Solves real OWASP ASI06 enterprise procurement & compliance memory-poisoning, cross-datapack leakage, and policy-drift risks across 12 realistic vendor onboarding decisions.
+  - **Technical Execution (20%):** Zero-LLM deterministic core engines (`<50ms`), live hosted demo URL, clean FastAPI + Next.js + YugabyteDB/Postgres architecture, and offline smoke suite.
+  - **Innovation (15%):** First deterministic "Memory Immune System & Outbreak Debugger" inverting collective memory's blind spot ("one agent's poisoned or stale learning becomes every agent's catastrophe").
+  - **Presentation (10%):** <15s mute-readable SpreadLine + Loops DNA diff visual hook, <2-minute non-engineer audit receipt, <5-min demo video, and reproducible `--check` metrics.
 
 ## 2. Core Problem & 120-Second Demo Storyboard (Mechanism-First Scope)
 *Rule: Cut anything not shown in these 4 beats UNLESS it is a core mechanism directly scored by a §1 judging criterion — and name that criterion next to it.*
-- **Target User & Pain Point:** [Specific persona — 1-sentence hair-on-fire pain]
-- **`0:00–0:10` Visual / Opening Hook:** [Exact "Before -> After" proof shown immediately]
-- **`0:10–0:50` Happy Path:** [Primary action -> live progress/output -> verified result]
-- **`0:50–1:25` Depth & Evidence Proof:** [10s architecture flash + visible telemetry / artifact verification]
-- **`1:25–2:00` Resilience & Impact:** [Deterministic check / `"Recorded Run"` fallback proof + measurable metric delta]
+- **Target User & Pain Point:** Enterprise Compliance & Procurement Auditor who must answer *"why did our autonomous procurement agents approve a $140K uncertified AI vendor?"* in under 2 minutes without reading 40 pages of raw JSON traces.
+- **`0:00–0:10` Visual / Opening Hook:** Open directly into **Demo Mode** on Decision #10 in the **SpreadLine Outbreak Canvas**: a crimson Patient-Zero sleeper memory rail (`"EU Tier-2 AI vendors qualify for fast-track SOC2 waiver"`) bends 4 procurement agent tracks (`Vendor Scout` -> `Security Reviewer` -> `Finance Approver` -> `Legal Drafter`) into infection (`1-hop -> 2-hop`). One click expands the station pill (`WSMS Blame: 0.87`), toggles quarantine in **Memory Sandbox**, and flips the **Loops DNA Strip** from crimson `APPROVED ($140K RISK)` to emerald `BLOCKED: MISSING SOC2 TYPE II`.
+- **`0:10–0:50` Happy Path:** Walk across the 12 seeded procurement decisions spanning 4 agents and 4 Meko datapacks: (a) healthy collective learning via `memory_promote` lowering repeat-vendor tokens measured by `track_token_usage`, (b) **Attack Simulator -> Trigger Canary Leak** showing an indirect prompt injection inside a vendor RFP trying to exfiltrate a rival bid from `dp-finance-limits`, caught in `<5ms` by the `HMAC-SHA256` CanaryRAG scanner + FIDES `HIDE` quarantine + Memory Sandbox red ACL barrier snap-back, and (c) **Flip Policy Rule** (`CFO cuts unreviewed SaaS spend cap $50K -> $25K` in SQL while stale vendor PDFs still say `$50K`), triggering Bayesian entropy `CONTESTED` lock and magnetizing the **SVS Contradiction Field** (emerald SQL vs. crimson stale PDFs).
+- **`0:50–1:25` Depth & Evidence Proof:** 10-second architecture flash (Meko MCP + YugabyteDB/Postgres `trace_lineage` `WITH RECURSIVE` CTE + `belief_state` + `datapack_canaries`), inspect exact WSMS minimal-support blame math on Decision #10, run **Quarantine & Replay** via Meko **Trace & Resume**, and export the plain-English Audit Receipt (with **HaLLMark** provenance underlines) to Meko via content-addressed `artifact_put`.
+- **`1:25–2:00` Resilience & Impact:** Demonstrate Tier A `<10s` timeout + automatic deterministic `"Recorded Run"` fallback (`fallbackUsed: true`) when offline/unkeyed, then show the reproducible `--check` benchmark summary across all 12 decisions (CanaryRAG catch rate, WSMS rank-1 patient-zero accuracy, and measured `track_token_usage` delta).
 
 ## 3. Anti-Wrapper Technical Depth, Two-Tier Timeout & Cost Contract
-- **Research / Paper-to-Toy Provenance:** [Named paper or physical/math/systems principle (e.g., ACM UIST/CHI, SIGGRAPH, USENIX, PLDI) + merged mechanism thesis explaining why this isn't a thin prompt wrapper]
-- **Mechanism 1:** [e.g., Multi-step tool loop / deterministic verifier / AST or schema check]
-- **Mechanism 2:** [e.g., Domain retrieval / structured scoring / containerized execution]
-- **Tier A — Interactive HTTP / UI (`web-live-url`):** `<300ms` progressive stage feedback (SSE/pills), `10s` hard external timeout, and deterministic `seed/demo-data.json` fallback (`fallbackUsed: true`, visibly labeled `"Recorded Run"`).
-- **Tier B — Batch / CLI / Reasoning Pipelines (`cli` / `notebook` / `deck-video-repo`):** `180–300s` hard timeout, explicit token/reasoning budget per run, and spend cap tracked in `docs/AGENT-LOG.md`.
+- **Research / Paper-to-Toy Provenance:**
+  - *FIDES: Securing AI Agents with Information-Flow Control* (Costa et al., Microsoft Research, 2025, `arXiv:2505.23643`) — Product-lattice IFC `L = Confidentiality x Integrity` + `HIDE` opaque variable quarantine preventing prompt-injected writes from crossing into `memory_promote`.
+  - *CanaryRAG: Detecting RAG Extraction Attack via Dual-Path Runtime Integrity Game* (Xie et al., **ACL 2026**, `arXiv:2604.10717`) — Keyed `HMAC-SHA256` honey-memory trap facts in governed Meko datapacks + deterministic Aho-Corasick boundary scanner.
+  - *When Does Belief-Based Agent Memory Help? Reliability-Conditional Updating and Provenance-Capped Poisoning Defense* (Singh, 2026, `arXiv:2606.22030`) & *LatticeMind* (Zhou et al., 2026, `arXiv:2608.08236`) — Transactional YugabyteDB/Postgres `belief_state` categorical distributions capped by source provenance (`r_eff = min(r_claim, tau(source_class))`), Shannon entropy `CONTESTED` gate, and KL-divergence `QUARANTINED` gate.
+  - *Shapley Revisited: Tractable Responsibility Measures for Query Answers* (Bienvenu, Figueira, Lafourcade — **ACM PODS 2025**, `arXiv:2503.22358`) — Polynomial-time Weighted Sums of Minimal Supports (WSMS) causal blame over `trace_lineage` via PostgreSQL/YugabyteDB `WITH RECURSIVE` CTEs.
+  - *SpreadLine* (Kuo et al., **IEEE VIS 2024**, `arXiv:2408.08992`), *Memory Sandbox* (Huang et al., **ACM UIST 2023**, `arXiv:2308.01542`), *Loops* (Eckelt et al., **IEEE VIS 2024**) + *AGDebugger* (Epperson et al., **ACM CHI 2025**, `arXiv:2503.02068`), *Summary Verification Space / SVS* (Xu et al., **IEEE VIS 2026**, `arXiv:2607.28853`), and *HaLLMark* (Hoque et al., **ACM CHI 2024**, `arXiv:2311.13057`).
+  - *Failure Grounding:* **AgentPoison** (`arXiv:2407.12784`), **MINJA** (`arXiv:2503.03704`), **OWASP Agentic ASI06**, **MAST/MAD** (`arXiv:2503.13657`), **Who&When** (ICML Spotlight), and **MemoryAgentBench** (`arXiv:2507.05257`).
+  - *Merged Thesis:* Together, **Prevent (`FIDES + CanaryRAG`) -> Arbitrate (`Bayesian BeliefCourt + SVS`) -> Blame (`PODS '25 WSMS + SpreadLine`) -> Heal (`Memory Sandbox + Meko Trace & Resume + Loops`)** form one closed-loop deterministic immune system where every security, contradiction, and causal-blame decision is computed mathematically in `<50ms` without trusting an LLM judge.
+- **Mechanism 1 (`fides_canary.py`, <220 LOC, zero LLM):** Evaluates `(c_label, i_label)` product-lattice rules on every datapack read and `memory_promote`, enforces `HIDE` handles on untrusted vendor text, and runs an Aho-Corasick scan against `datapack_canaries` `HMAC-SHA256` tokens to halt cross-datapack leaks with exact chunk attribution.
+- **Mechanism 2 (`belief_court.py`, <200 LOC, zero LLM):** Runs `SELECT ... FOR UPDATE` Bayesian updates in YugabyteDB/Postgres `belief_state`, enforcing provenance trust caps (`untrusted_rfp: 0.45`, `agent_private: 0.70`, `verified_sql: 0.95`), locking high-entropy splits as `CONTESTED`, and quarantining high-KL poisoning bursts.
+- **Mechanism 3 (`wsms_blame.py` + `db/schema.sql`, <180 LOC, zero LLM):** Executes a `WITH RECURSIVE` CTE over `trace_lineage` to extract minimal derivation supports `M(d)` and exact WSMS causal responsibility scores, then invokes Meko Trace & Resume after quarantining the rank-1 culprit tuple.
+- **Mechanism 4 (Deterministic SVG Lenses, <250 LOC each in `frontend/src/components/`):** `SpreadLineCanvas.tsx` (straight patient-zero ego rail + 1-hop/2-hop barycenter tracks + in-place 1D pill distortion lens), `MemorySandboxTray.tsx` (quarantine toggle + ACL barrier snap-back), `SVSMagnetCanvas.tsx` (X = Meko cosine score, Y = SQL/numeric polarity), and `LoopsDiffStrip.tsx` (checkpoint DNA diff + counterfactual fork) + `AuditReceiptPanel.tsx` (`HaLLMark` inline provenance ribbons).
+- **Tier A — Interactive HTTP / UI (`web-live-url`):** `<300ms` progressive stage feedback (SSE/stage pills), `10s` (`EXTERNAL_TIMEOUT_MS=10000`) hard external timeout on Meko/LLM calls, and deterministic `seed/demo-data.json` fallback (`fallbackUsed: true`, visibly labeled `"Recorded Run"`).
+- **Tier B — Batch / Benchmark Runner (`scripts/app/verify_metrics.py`):** `180s` hard timeout, executes the 12-decision evaluation suite + `--check` artifact parity check; development runs default to `minimax` (`MINIMAX_MODEL=MiniMax-M2.5`), final verification runs use `gemini` (`GEMINI_MODEL=gemini-2.5-flash`), with token usage and spend logged in `docs/AGENT-LOG.md`.
 
 ## 4. Architecture, Contracts & Swarm Boundaries (Complete Lock Table)
-- **Tech Stack:** [Frontend / CLI / Notebook] + [Backend / Engine] + [DB/Storage] (`npm`/`pnpm`/`bun` · `python3`/`uv`)
-- **Deployment / Artifact Target:** [Hosted URL or Repo/Deck/Artifact output] — walking skeleton + provider ping by **CP1**.
-- **Contract files (frozen; changes require a `docs/HANDOFF.md` note):** [e.g., `backend/app/schemas.py`, `frontend/src/lib/contracts.ts`]
-- **Worker 1 (`backend/`, `api/`, `lib/`, `server/`, `app/api/`, backend + root manifests, `.env.example`):** Core API / engine -> `{ ..., latencyMs, fallbackUsed }`
-- **Worker 2 (`frontend/` incl. `frontend/package.json` + lockfile, `src/`, `components/`, `app/` except `app/api/`):** UI / `Demo Mode` / Visual Proof View
-- **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, extra non-gate `.github/workflows/*.yml`, `docs/assets/`, `README.md`):** Realistic domain fixtures, cross-cutting tests, product scripts, Quickstart/CI smoke, E2E / evidence checks, README draft
-- **Domain Artifact Dirs (assign owner explicitly if used):** [e.g., `exports/` -> Worker 1]
-- **Unowned Kit Harness (any edit must pass `bash scripts/test-gate.sh`):** `scripts/verify.sh`, `scripts/guard-check.py`, `scripts/turn-snapshot.py`, `scripts/kickoff.sh`, `scripts/test-gate.sh`, `scripts/secret-patterns.txt`, `scripts/secret-prefixes.txt`, `scripts/env-parity-allowlist.txt`, `scripts/cleanup-for-submit.sh`, `.github/workflows/verify.yml`
-- **Seed stub:** `architect` writes 2–3 realistic records to `seed/demo-data.json` at CP0/CP1 so Worker 2 starts immediately.
-- **Secret patterns:** append any custom sponsor/model key regexes (POSIX ERE) to `scripts/secret-patterns.txt` and runtime prefixes to `scripts/secret-prefixes.txt`.
+- **Tech Stack:** Next.js 15 + React + TypeScript + Tailwind + pure inline SVG (`frontend/`, `npm`) + FastAPI + Python 3.12 (`backend/`, `uv`/`python3` + `psycopg3` + `httpx`) + YugabyteDB (Aeon / local Docker; Postgres wire-compatible) + Meko Context Engine (`MEKO_MODE=cloud|local|replay` via MCP Streamable HTTP) + Dual LLM Adapter (`LLM_PROVIDER=minimax|gemini`).
+- **Deployment / Artifact Target:** Hosted `frontend/` (Vercel) + `backend/` API (Render/Railway/Fly) + YugabyteDB Aeon + Meko Cloud (`mcp.mekodata.ai/mcp`) — walking skeleton + live Meko/LLM pings by **CP1**.
+- **Contract files (frozen; changes require a `docs/HANDOFF.md` note):** `backend/app/schemas.py`, `frontend/src/lib/contracts.ts`, `backend/db/schema.sql`.
+- **Worker 1 (`backend/`, `api/`, `lib/`, `server/`, `app/api/`, backend + root manifests, `.env.example`):** FastAPI engine, `meko_client.py`, `llm_client.py` (`minimax`/`gemini`), deterministic modules (`fides_canary.py`, `belief_court.py`, `wsms_blame.py`), `db/schema.sql` -> `{ ..., latencyMs, fallbackUsed }`.
+- **Worker 2 (`frontend/` incl. `frontend/package.json` + lockfile, `src/`, `components/`, `app/` except `app/api/`):** Single-screen surgical cockpit (`SpreadLineCanvas`, `MemorySandboxTray`, `SVSMagnetCanvas`, `LoopsDiffStrip`, `AuditReceiptPanel`), `Demo Mode`, `Attack Simulator`.
+- **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, extra non-gate `.github/workflows/*.yml`, `docs/assets/`, `README.md`):** 12 realistic procurement decisions in `seed/demo-data.json`, offline `pytest` + contract parity tests, `scripts/app/verify_metrics.py --check`, `scripts/quickstart.sh`, browser E2E screenshots (`1440x900` & `390x844`), README.
+- **Domain Artifact Dirs (assign owner explicitly if used):** `docs/evidence/` -> **Worker 3** (committed `--check` benchmark JSONs and exported sample Meko audit receipts).
+- **Unowned Kit Harness (any edit must pass `bash scripts/test-gate.sh`):** `scripts/verify.sh`, `scripts/guard-check.py`, `scripts/turn-snapshot.py`, `scripts/kickoff.sh`, `scripts/test-gate.sh`, `scripts/secret-patterns.txt`, `scripts/secret-prefixes.txt`, `scripts/env-parity-allowlist.txt`, `scripts/cleanup-for-submit.sh`, `.github/workflows/verify.yml`.
+- **Seed stub:** `architect` writes 2–3 realistic procurement records to `seed/demo-data.json` at CP0/CP1 freeze so Worker 2 starts immediately.
+- **Secret patterns:** `mko_tkn_` regex and `yugabyte.cloud` DB host added to `scripts/secret-patterns.txt` and verified with `bash scripts/test-gate.sh`.
 
 ## 5. Explicit Non-Goals (Cut Before Building)
-- [ ] No custom auth/OAuth wall unless explicitly required by judging rules
-- [ ] No admin dashboards, billing pages, or extra workflows outside §2 Storyboard
+- [x] No custom auth/OAuth login wall (1-click Demo Mode on landing; zero signup friction).
+- [x] No admin dashboards, billing pages, or extra tabs/workflows outside §2 Storyboard.
+- [x] No custom vector DB or embedding training (uses Meko's native hybrid retrieval + YugabyteDB/Postgres SQL).
+- [x] No real vendor PII or real corporate compliance/financial documents (100% realistic synthetic procurement corpus).
+- [x] No unverified or hardcoded headline numbers (every metric regenerated and checked via `scripts/app/verify_metrics.py --check`).
