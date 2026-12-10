@@ -70,3 +70,46 @@
 - [x] No custom vector DB or embedding training (uses Meko's native hybrid retrieval + YugabyteDB/Postgres SQL).
 - [x] No real vendor PII or real corporate compliance/financial documents (100% realistic synthetic procurement corpus).
 - [x] No unverified or hardcoded headline numbers (every metric regenerated and checked via `scripts/app/verify_metrics.py --check`).
+
+## 6. Addendum — CP0 Verification Pass & Review Suggestions (2026-12-10)
+*Added after re-reading the full challenge page, the Meko Cloud MCP reference, the local Meko `api.md`, and arXiv metadata for every cited paper. §1–§5 are unchanged; where they conflict with the table below, the table controls until the storyline is revisited. The storyline (§2) is deliberately not changed here.*
+
+**Sources re-read:** `https://www.hackerearth.com/lp/challenges/contextcon` (full page, verbatim) · `https://docs.mekodata.ai/reference/mcp-server/` · `https://raw.githubusercontent.com/yugabyte/meko/main/src/meko/docs/api.md` · arXiv export API for all 14 cited IDs. The HackerEarth "Submission Guide" and "Judging Criteria" tabs could not be fetched (HTTP 404 on guessed URLs).
+
+### 6.1 Errata — spec claim vs. verified fact
+| # | Spec claim | Verified fact | Action |
+| :- | :--- | :--- | :--- |
+| E1 | Deliverable needs live URL + presentation deck "per Submission Guide" (§1) | Landing page "What to submit" lists only: demo video under 5 min, public GitHub repo with setup instructions, optional docs (architecture, Meko usage, token/relevance metrics). No live URL or deck mentioned. Submission Guide tab unread. | Confirm on the HackerEarth Submit form or Meko Discord before CP1. Until confirmed, treat live URL + deck as nice-to-have; `quickstart.sh` + labeled Recorded Run is the must-have. |
+| E2 | Deadline Jan 17, 11:00 PM IST | Landing timeline: "Jan 17, 2027 … 11:59 PM PT" (= Jan 18, 1:29 PM IST). Community page shows an event window ending 5:30 PM UTC (= 11:00 PM IST). Finalists demo live, date TBD; judging Jan 18–24; winners Feb 2027. | Keep the earlier IST cutoff as the hard deadline (conservative). Plan for a live finalist demo, not just the video. |
+| E3 | "Non-destructive quarantine via `memory_update`, never erasing history" (§1, §3 Mech 3) | `memory_update` = "Replace the text of an existing memory"; no metadata/status input; `agent_id` must match the writer; updating a **promoted** memory fails with `memory_is_promoted`. Local mode has `GET /memories/:id/history` (ADD/UPDATE/DELETE with previous value) for the caller's own non-promoted memories only. | Snapshot the original (YugabyteDB `quarantine_log` row + `artifact_put`) **before** any update. Quarantine of shared/promoted memories must be enforced by our proxy (deny-list filter on read), not by `memory_update`. |
+| E4 | Antibody is minted and `memory_promote`d automatically by the agent | `memory_promote` is one-way (copy-then-delete; no demote; promoted ids cannot be updated/deleted), restricted to datapack owners/maintainers, and the tool doc asks for preview + explicit confirmation. | Make promotion a **human maintainer sign-off** step (an auditability feature). Revocation of a bad antibody must live in our layer (revocation list in YugabyteDB, checked by the proxy). |
+| E5 | Other agents recall `ANTIBODY-010` via `memory_search` at Hop 1 | Cloud doc: search results include memories *you* promoted plus your private ones. Local `api.md`: after promotion "memory search no longer finds it". Cross-user visibility of promoted memories via `memory_search` is not documented. | **First CP1 ping:** promote from agent A, recall from agent B via `memory_search`, `context_search` and `memory_get_all(promoted=true)` in both Cloud and local. Herd immunity depends on this. |
+| E6 | Quarantined memories filtered out of retrieval | `memory_search` has no metadata/tag/status filter (results do carry `metadata`). `memory_add` accepts `metadata`. | Write status/signature into `metadata` at `memory_add`; post-filter in the proxy. |
+| E7 | "Counterfactual Replay from `conversation_get` checkpoints" | `conversation_get` pages turns (`limit`/`offset`); no checkpoint or branch. `conversation_add_message` takes `reasoning`, `plan` (array of action strings), `metadata`, `seed` (deterministic message id). | Replay = read thread up to turn N, re-run in a new conversation linked via `metadata.replay_of`. Use `seed` for reproducible trace ids. |
+| E8 | `track_token_usage` telemetry proves >60% savings | Cloud-only tool that *records* caller-supplied `input_tokens`/`output_tokens`/`model`; local `api.md` does not list it. | Take counts from the LLM provider's usage fields, record them via `track_token_usage` in Cloud mode, and mirror them to `docs/evidence/` for replay/offline mode. |
+| E9 | 4 geo/role-governed datapacks with per-agent access | Grants are per authenticated user (`owner`/`shared`); `agent_id` "is used for trace attribution, not result filtering"; tool `scope` retired in v2.1.0; local mode: "every client shares the client token". | Per-agent ACLs are **our** enforcement (proxy + YugabyteDB policy table), or separate Meko users per agent in Cloud. Say this plainly in docs. |
+| E10 | `artifact_put` audit certificates are durable | Content-addressed by SHA-256, idempotent, ≤5 MiB; Free tier artifacts soft-expire 30 days after last access. | Judging + finalist demo may fall past 30 days: commit every receipt to `docs/evidence/` and re-touch artifacts before Jan 17. Request extra credits on Meko Discord. |
+| E11 | Native Meko features not mentioned | Rubric text: "conversations, memory, learning, knowledge, artifacts, and decision tracing" + "Postgres inside the context". Theme 07 lists Meko "Decision traces", "Trace and resume", "Portal trace view". Cloud has `selflearning_status/query_log/shortfalls/verify` (deployment-gated; `selflearning_verify` "Replay one weak search and report the match before and after"). | Treat Meko conversations as the trace source of truth and `trace_lineage` as a derived SQL index. Show the Meko Portal trace view in the video. Consider `selflearning_verify` for a before/after recall proof of the antibody. |
+
+### 6.2 Theme 07 expected outcomes (verbatim checklist)
+- [ ] "A multi-agent system in any domain that makes real decisions" — procurement approval is named as an example.
+- [ ] "Traces for 10 or more decisions." — 13 planned.
+- [ ] "An 'explain this decision' walkthrough built from traces, for a non-technical reader."
+- [ ] "An audit report generated from trace data."
+- [ ] Encouraged: "replaying or resuming a failed workflow from its trace."
+- Judging focus: "can a judge who has never seen the system explain one decision from its trace within 2 minutes?"
+
+### 6.3 Citation verification (arXiv export API, 2026-12-10)
+All 14 cited arXiv IDs resolve, and titles and first authors match §3: 2505.23643, 2604.10717 (abstract uses the name "CanaryRAG"; comment "Accepted by ACL 2026 Main"), 2606.22030, 2608.08236, 2503.22358 (comment "Journal version of PODS'25 paper"), 2408.08992 ("Published in VIS 2024"), 2308.01542, 2503.02068 ("Published at CHI 25"), 2607.28853 ("Accepted to IEEE VIS 2026"), 2311.13057, 2407.12784, 2503.03704, 2503.13657, 2507.05257.
+- Venue not stated on arXiv, so check before putting it in a slide: Memory Sandbox (UIST 2023), HaLLMark (CHI 2024), Who&When (ICML Spotlight; arXiv 2505.00212, comment only "camera-ready").
+- *Loops* (Eckelt et al., VIS 2024) has no arXiv ID in §3 and was not found by arXiv title/author search. The paper is about provenance in notebooks, so its fit as a "verdict bar" source is weak. Cite with a DOI or drop it.
+
+### 6.4 Review suggestions (for later discussion; not yet adopted)
+1. **One spine, one side beat.** Theme 07 is scored on 2-minute explainability. Lead with poison → trace → blame → quarantine → signed antibody → variant blocked at Hop 1 → plain-English receipt. Keep only the YugabyteDB `$50K → $25K` `SELECT … FOR UPDATE` flip as the side beat, since it scores on "Postgres inside the context". Move FIDES labels, KL/entropy gates, canary leak and HaLLMark to "future work", or hide them behind a "show math" toggle.
+2. **Plain language in the UI.** "This memory caused 87% of the decision" rather than "WSMS 0.87".
+3. **Cross-tool immunity (Best Use of Shared Memory).** Use `meko agent connect` to attach two real MCP clients (for example Claude Code + Cursor) to the antibody datapack: one gets poisoned and the other refuses the variant.
+4. **Theme 08 method for the token claim.** At least 10 baseline runs and 10 Meko runs on the same inputs, a results table (total tokens, tokens/task, latency, cost, quality score) and a methodology note, committed under `docs/evidence/`.
+5. **Public "Poison the CFO" challenge (People's Choice).** Shareable attack box with a live blocked/got-through counter.
+6. **Stranger test.** Film 2–3 non-engineers answering "why was #13 blocked?" from the receipt alone, with a visible timer. This answers Theme 07's judging question directly.
+7. **Rewind view.** "What did the agents believe at time T?" from YugabyteDB belief history, which takes "Remember Everything" literally.
+8. **Finalist live demo.** Rehearse a 3-minute live path on the hosted build plus the Recorded Run fallback.
