@@ -3,13 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working in this repository.
 
 ## Repository State
-(`architect`: replace this section at CP0 in event repos.)
-
-This is a reusable hackathon harness (agents, skills, rules, lifecycle hooks, doc templates), documented in `HACKATHON-PLAYBOOK.md`. As shipped it has zero application code, package manifests, or `README.md` (MLH/Devpost compliant).
-
-The kit source is a git repo. Every kit commit carries a `Kit-Source: hackathon-agent-kit` trailer, and kit-only plans/audits live in `kit-meta/`. `kickoff.sh` refuses to run where that history or `kit-meta/` is present.
-
-At kickoff: create a fresh folder after the official start, copy the kit in without `.git`, `kit-meta/`, or `.claude/worktrees/` (`rsync -a --exclude .git --exclude kit-meta --exclude .claude/worktrees <kit>/ .`), run `bash scripts/kickoff.sh --format <multiday|48h|24h> --deliverable <web-live-url|deck-video-repo|cli|notebook>` (defaults to `multiday` for 3–5 day sprints + `web-live-url`), then make the harness-only first commit.
+Event repo for **MEM-IMMUNE** (ContextCon: Remember Everything — Meko by YugabyteDB; Theme 07 Auditability). Kickoff profile `multiday` · `web-live-url`; submit by Jan 17, 2027 09:00 PM IST. CP0 is frozen: contracts live in `docs/SPEC.md` §4.1–§4.4 (`schemaVersion: cp0-1`), the seed stub is `seed/demo-data.json`, and the active work order is `docs/plans/cp1-walking-skeleton.md`. No application code yet; workers create `backend/` (FastAPI, Python 3.12) and `frontend/` (Next.js 15) at CP1.
 
 ## Role in the Dual-Agent Loop (Claude Pro: 5h Windows + Weekly Cap)
 The loop is **`plan -> execute -> review`**:
@@ -32,12 +26,14 @@ Quota: check `/usage` (5h % and weekly %) before every `opus` run and log it at 
 - **Freeze**: after the `freeze` tag, product commits need a `P0:` subject prefix. `.githooks/commit-msg` warns, and blocks when `FREEZE_STRICT=1`.
 - **Product LLM spend**: stay within the cap set in `docs/SPEC.md` §3 and the work order, and log calls in `docs/AGENT-LOG.md`.
 
-## Project Commands (Update at CP0)
+## Project Commands
 - Kickoff: `bash scripts/kickoff.sh --format … --deliverable …` (a re-run with different flags is refused)
 - Harness self-test (after editing any script, hook, or settings file): `bash scripts/test-gate.sh`
 - Fast / Full / Pre-submit gate: `VERIFY_FAST=1 ./scripts/verify.sh` | `./scripts/verify.sh` | `VERIFY_SUBMIT=1 ./scripts/verify.sh`
 - Pre-submit sanity: `bash scripts/cleanup-for-submit.sh` (`--apply` removes `templates/` once SPEC/GOALS/README exist)
-- Dev server / smoke test: set at CP0 (e.g. `npm run dev`, `npm run test:smoke`, `pytest -q`)
+- Offline quickstart (replay mode, no keys): `bash scripts/quickstart.sh` (Worker 3, CP1)
+- Tests (offline): `pytest -q` · contract parity: `pytest -q tests/test_contracts.py` · frontend build: `npm --prefix frontend run build`
+- Meko/E5 ping: `python3 backend/scripts/ping_meko.py --mode cloud --mode local` → `docs/evidence/cp1-pings.json`
 
 ## Architecture & Swarm Locks
 - **Cross-platform native skills**: `.agents/skills/` holds all 10 skills (ideation, 6 build/QA/pitch skills, plus 3 quota-failover skills for `architect`, `reviewer`, `judge-auditor`), exposed natively to Claude Code via `.claude/skills/` symlinks.

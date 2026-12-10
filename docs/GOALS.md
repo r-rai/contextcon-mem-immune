@@ -4,10 +4,11 @@ Write verifiable end states backed by an executable command, committed artifact,
 
 ## Checkpoint Schedule
 - **CP0 (Day 1 PM — Dec 10, 2026):** 4-stage research funnel + conflict table, 4-mechanism Paper-to-Toy provenance, and frozen-contract plan drafted in `docs/SPEC.md` and reviewed by `architect`.
-- **CP1 (Day 2 — Dec 12, 2026):** Walking skeleton (`FastAPI` + `Next.js` + `YugabyteDB/Postgres` + `MekoClient`), live Meko + MiniMax/Gemini provider pings PASS, first remote push & green CI (`verify.yml`), tagged `rc-1`.
+- **CP1 (Day 2 — Dec 12, 2026):** Work order `docs/plans/cp1-walking-skeleton.md`. Requires: E5 cross-agent promote/recall ping (cloud + local) recorded; contract files materialized from SPEC §4.1–§4.4; walking skeleton (`FastAPI` + `Next.js` + `MekoClient` 3 modes) serving the seed; live Meko + YugabyteDB `SELECT 1` + MiniMax/Gemini pings PASS; `bash scripts/quickstart.sh` runs offline in `replay`; first remote push & green CI (`verify.yml`); tagged `rc-1`.
 - **CP2 (Days 3–4 Mid-Sprint — Dec 14–16, 2026):** Parallel 3-worker native build (all 4 deterministic engines + `/mcp` guardrail proxy + 2-surface `OutbreakCanvas`/`AuditReceiptDrawer` + `RedTeamBar` + 13 seeded procurement decisions proving Antibody `memory_promote` herd immunity) + independent `judge-auditor` review + `/usage` check + scope trim, tagged `rc-2`.
+- **rc-3 (Dec 23, 2026) and rc-4 (Jan 6, 2027):** `reviewer` pass on the diff since the previous tag, `/usage` logged, and the HackerEarth Submit form re-checked for E1 (live URL/deck) and verbatim rubric text.
 - **CP3 (Freeze — Jan 15, 2027, T-48h):** `freeze` tag + Gemini high-quality verification pass + fresh-clone dry run (`bash scripts/quickstart.sh` in `/tmp/fresh-check`) + `docs/DEMO-SCRIPT.md` + Take-1 backup video (<5 min).
-- **CP4 (Submit — Jan 17, 2027 by 09:00 PM IST, >=2h before 11:00 PM IST cutoff):** Final `judge-auditor` pass + presentation deck PDF (`<= 5 MB`) + `cleanup-for-submit.sh --apply` + `VERIFY_SUBMIT=1 bash scripts/verify.sh` pass + final HackerEarth publish.
+- **CP4 (Submit — Jan 17, 2027 by 09:00 PM IST, >=2h before 11:00 PM IST cutoff):** Final `judge-auditor` pass + <5 min demo video + public repo (deck PDF `<= 5 MB` nice-to-have unless the Submit form requires it, E1) + `cleanup-for-submit.sh --apply` + `VERIFY_SUBMIT=1 bash scripts/verify.sh` pass + final HackerEarth publish.
 
 ## Tier 1 — Code, Compliance & Evidence-Integrity Gate (0 Tokens)
 - [ ] `bash scripts/verify.sh` exits `0` (zero secrets, zero placeholders, intact `docs/HANDOFF.md` sections, clean typecheck & build).
@@ -17,13 +18,15 @@ Write verifiable end states backed by an executable command, committed artifact,
 - [ ] At **CP4**: `VERIFY_SUBMIT=1 bash scripts/verify.sh` exits `0` (zero placeholder brackets, images present, `## Verified Metrics` artifacts committed, `.env.example` parity checked, `LICENSE` present if OSS).
 
 ## Tier 2 — Contract, Provider Ping & Backend Gate (Worker 1)
-- [ ] By **CP1**: Live Meko (`mcp.mekodata.ai/mcp` or local `meko serve`), YugabyteDB/Postgres (`SELECT 1`), and LLM (`minimax` dev / `gemini` submit) pings succeed and are recorded in `docs/HANDOFF.md`.
+- [ ] By **CP1**: Live Meko (`mcp.mekodata.ai/mcp` or local `meko serve`), YugabyteDB/Postgres (`SELECT 1`), and LLM (`minimax` dev / `gemini` submit) pings succeed and are recorded in `docs/HANDOFF.md` + `docs/evidence/cp1-pings.json`.
+- [ ] By **CP1**: E5 ping recorded — agent A `memory_promote`s, agent B recalls via `memory_search` and `memory_get_all(promoted=true)` in cloud and local. FAIL ⇒ the proxy fallback (`recallSource: "proxy_fallback"`) is the plan of record, with no pivot.
 - [ ] Deterministic core engines (`fides_canary.py`, `belief_court.py`, `wsms_blame.py` `WITH RECURSIVE` CTE, `antibody_synth.py`) and `/mcp` guardrail proxy (`meko_immune_mcp.py`) execute in `<50ms` with zero LLM calls.
 - [ ] Core pipeline satisfies `docs/SPEC.md` §3 timeout & cost contract (`<300ms` progressive stage pills, `10s` hard external timeout, `fallbackUsed: true` seeded fallback on missing keys or timeout).
 - [ ] Offline smoke tests (`pytest -q`) pass with `0` failures in-process with no running server, DB, or live API keys (covering all 13 decisions, `/mcp` proxy parity, and `SHA-256` Audit Certificate verification).
 
 ## Tier 3 — Deliverable & Demo Gate (Workers 2 & 3)
-- [ ] By **CP1**: Hosted staging/live URL returns HTTP `200`.
+- [ ] By **CP1**: `bash scripts/quickstart.sh` starts backend + frontend offline (`MEKO_MODE=replay`, no keys) and `GET /api/decisions` returns 3 seed decisions with `fallbackUsed: true`.
+- [ ] *Nice-to-have (CP2+)*: hosted staging/live URL returns HTTP `200`.
 - [ ] Desktop (`1440x900`) and mobile (`390x844`) views render above the fold in `<3s` with `0` horizontal overflow, `0` console errors, and `0` failed `4xx/5xx` requests.
 - [ ] Clicking `Demo Mode` loads Decision `#10` in `OutbreakCanvas`; 1-click **Quarantine (`memory_update`) -> Replay (`conversation_get`) -> Mint Antibody (`memory_promote`)** flips the verdict strip red -> green, blocks Decision `#13` (and live `RedTeamBar` adversarial input) at Hop 1 in `<300ms`, and verifies the `SHA-256` hash-chained Audit Certificate (`artifact_put`).
 - [ ] 3 host-verified screenshots copied into `docs/assets/01-hero.png`, `02-workflow.png`, `03-result.png`.
