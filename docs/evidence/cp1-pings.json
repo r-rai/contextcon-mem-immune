@@ -1,0 +1,129 @@
+{
+  "generatedAt": "2026-12-10T17:56:07.911187+00:00",
+  "meko_cloud": {
+    "ok": true,
+    "mode": "cloud",
+    "url": "https://mcp.mekodata.ai/mcp",
+    "identityMode": "distinct_agent_id_shared_key",
+    "datapackId": "35b67921-7e5e-4630-b1b8-7741a9166547",
+    "pingToken": "ANTIBODY-PING-3851f47105",
+    "recallSourceRecommendation": "proxy_fallback",
+    "steps": {
+      "initialize": {
+        "ok": true,
+        "latencyMs": 2845,
+        "toolCount": 63
+      },
+      "conversation_create_a": {
+        "ok": true,
+        "latencyMs": 305,
+        "error": null
+      },
+      "datapack_list": {
+        "ok": true,
+        "latencyMs": 265,
+        "datapackId": "35b67921-7e5e-4630-b1b8-7741a9166547",
+        "error": null
+      },
+      "conversation_create_b": {
+        "ok": true,
+        "latencyMs": 276,
+        "error": null
+      },
+      "memory_add": {
+        "ok": true,
+        "latencyMs": 673,
+        "memoryId": "77531ab4-c03b-4006-8161-c797d5de57be",
+        "error": null
+      },
+      "memory_promote": {
+        "ok": true,
+        "latencyMs": 294,
+        "error": null
+      }
+    },
+    "recall": {
+      "memory_search": {
+        "ok": true,
+        "found": false,
+        "latencyMs": 1331,
+        "error": null
+      },
+      "context_search": {
+        "ok": true,
+        "found": false,
+        "latencyMs": 1321,
+        "error": null
+      },
+      "memory_get_all_promoted": {
+        "ok": true,
+        "found": true,
+        "latencyMs": 266,
+        "error": null
+      }
+    }
+  },
+  "meko_local": {
+    "ok": true,
+    "mode": "local",
+    "url": "http://127.0.0.1:7777/mcp",
+    "identityMode": "distinct_agent_id_shared_local_token",
+    "datapackId": "7b7816d9-eb82-4416-b2b5-cd1c58fb58b3",
+    "pingToken": "ANTIBODY-PING-58c3f0f360",
+    "recallSourceRecommendation": "proxy_fallback",
+    "steps": {
+      "initialize": {
+        "ok": true,
+        "latencyMs": 36,
+        "toolCount": 40
+      },
+      "conversation_create_a": {
+        "ok": true,
+        "latencyMs": 2,
+        "error": null
+      },
+      "datapack_list": {
+        "ok": true,
+        "latencyMs": 2,
+        "datapackId": "7b7816d9-eb82-4416-b2b5-cd1c58fb58b3",
+        "error": null
+      },
+      "conversation_create_b": {
+        "ok": true,
+        "latencyMs": 2,
+        "error": null
+      },
+      "memory_add": {
+        "ok": true,
+        "latencyMs": 37,
+        "memoryId": "66c4c7ac-88fc-41c7-a422-4bb644d27031",
+        "error": null
+      },
+      "memory_promote": {
+        "ok": true,
+        "latencyMs": 51,
+        "error": null
+      }
+    },
+    "recall": {
+      "memory_search": {
+        "ok": true,
+        "found": false,
+        "latencyMs": 34,
+        "error": null
+      },
+      "context_search": {
+        "ok": true,
+        "found": true,
+        "latencyMs": 42,
+        "error": null
+      },
+      "memory_get_all_promoted": {
+        "ok": true,
+        "found": true,
+        "latencyMs": 4,
+        "error": null
+      }
+    }
+  }
+}
