@@ -9,6 +9,7 @@ Log Claude Pro `/usage` (5h session % and weekly %) and Antigravity quota notes 
 | Checkpoint | Timestamp | Claude 5h % | Claude Weekly % | Model / Mode | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | CP0 | — | — | — | `opus` / `sonnet` | Initial kickoff & SPEC review |
+| CP0 freeze | 2026-12-10 | not captured — user to fill | not captured — user to fill | `opus` (architect skill) | Contract freeze + seed stub + CP1 work order; 1 web-fetch subagent for rubric |
 
 ## Product LLM Spend Ledger
 
@@ -23,3 +24,4 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
 - **[CP0]:** Repository initialized from `hackathon-agent-kit`.
 - **[CP0 Ideation Review]:** Refined docs/SPEC.md & docs/GOALS.md to center ContextCon's self-learning shared memory thesis (Antibody memory_promote vaccination loop, /mcp guardrail proxy, live Red-Team RFP box, SHA-256 artifact_put certificate, and 2-view UI consolidation).
 - **[CP0 Verification Reconcile]:** Merged `claude/hopeful-turing-e2ba45` (`582edc8`) and reconciled errata `E1–E11`, arXiv/DOI citation fixes (`Loops` -> `AGDebugger`), and `6.4` Theme 07/08 refinements across `docs/SPEC.md` and `docs/GOALS.md`.
+- **[CP0 Freeze — architect]:** SPEC §1–§4 frozen with errata E1–E11 folded in; §4.1–§4.4 contracts (`DecisionTrace`, HTTP surface, SQL, `MekoClient`); event spend caps MiniMax USD 5 / Gemini USD 3; GOALS adds rc-3 (Dec 23) / rc-4 (Jan 6); CP1 work order `docs/plans/cp1-walking-skeleton.md`. Rubric weights matched a model-extracted page summary (unverified; re-copy verbatim before CP2).

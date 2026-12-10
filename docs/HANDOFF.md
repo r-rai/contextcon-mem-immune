@@ -3,10 +3,10 @@
 Keep this file under 60 lines (gate warns above 80 lines; never delete the required section headings). Append checkpoint usage, LLM spend, and milestone history to `docs/AGENT-LOG.md`.
 
 ## Current Milestone & Live Links
-- **Checkpoint / Phase:** CP0 — Drafted `docs/SPEC.md` + `docs/GOALS.md` for `MEM-IMMUNE` (pending `architect` freeze & CP1 work order)
-- **Last Gate (`bash scripts/verify.sh`):** Pending CP0 verify · **Tag:** none
-- **Active Work Order (`docs/plans/`):** none (ready for `architect` freeze + CP1 work order)
-- **Live / Demo Target:** `web-live-url` (Next.js + FastAPI + YugabyteDB + Meko Cloud) — TBD at CP1
+- **Checkpoint / Phase:** CP0 FROZEN (architect, 2026-12-10) — contracts in `docs/SPEC.md` §4.1–§4.4, `schemaVersion: cp0-1`
+- **Last Gate (`bash scripts/verify.sh`):** `VERIFY_FAST=1` PASS at CP0 freeze · **Tag:** none
+- **Active Work Order (`docs/plans/`):** `docs/plans/cp1-walking-skeleton.md` (step 0 = E5 promote/recall ping, run first)
+- **Live / Demo Target:** must-have = offline `scripts/quickstart.sh` (`MEKO_MODE=replay`) + repo + <5 min video; hosted URL nice-to-have from CP2 (E1)
 - **Sponsor / Model API Ping:** Meko (`cloud|local|replay`), YugabyteDB/Postgres, MiniMax (dev) / Gemini (submit) — pending CP1
 
 ## Active 3-Worker Swarm Locks (Prefer Antigravity `/swarm` with `workspace: "share"`)
@@ -21,3 +21,5 @@ Keep this file under 60 lines (gate warns above 80 lines; never delete the requi
 - [CP0] Bootstrapped `/home/ravi/hackathons/contextcon-mem-immune` (`multiday` · `web-live-url`), committed clean harness, and added `mko_tkn_` + `yugabyte.cloud` secret patterns in `scripts/secret-patterns.txt`.
 - [CP0] Merged `claude/hopeful-turing-e2ba45` (`582edc8`) and reconciled all `E1–E11` Meko wire errata, citations (`Loops` dropped -> `AGDebugger`), and `6.4` UX/storyline updates across `docs/SPEC.md` & `docs/GOALS.md` (proxy-enforced `quarantine_registry`, maintainer-confirmed `memory_promote`, unified recall CP1 ping, plain-English UI + `"Show Math"` toggle, `>=10 vs. >=10` benchmark). Ready for `architect` CP0 contract freeze.
 - [CP0] Stack locked: FastAPI (Python) + Next.js (TS) + YugabyteDB/Postgres + Meko MCP (`cloud|local|replay`) + MiniMax (dev) / Gemini (submission).
+- [CP0 freeze] User decisions: keep full §2 scope (no cut); antibody promotion defaults to maintainer sign-off with `PROMOTION_MODE=auto` also supported; hosted URL nice-to-have; E5 failure ⇒ `/mcp` proxy serves antibody from YugabyteDB (`recallSource: "proxy_fallback"`).
+- [CP0 freeze] Errata E1–E11 folded into SPEC §1–§4; `seed/demo-data.json` stub (#1, #10, #13) with real SHA-256 receipt chain — numbers are illustrative fixtures, not evidence. Open: verbatim rubric text, MiniMax key regex, re-`artifact_put` receipts before Jan 17 (E10, 30-day expiry).
