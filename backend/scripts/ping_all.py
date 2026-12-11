@@ -28,8 +28,11 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.llm_client import LLMClient  # noqa: E402
 
-DEFAULT_OUTPUT = ROOT / "docs" / "evidence" / "cp1-pings.json"
+DEFAULT_OUTPUT = ROOT / "docs" / "evidence" / "cp2-pings.json"
 DEFAULT_SCHEMA = BACKEND_DIR / "db" / "schema.sql"
+MAIN_ENV_PATH = Path("/home/ravi/hackathons/contextcon-mem-immune/.env")
+PINNED_MINIMAX_MODEL = "MiniMax-M4"
+PINNED_GEMINI_MODEL = "gemini-3.8-flash"
 
 
 def describe_key_prefix(key: str) -> dict[str, Any]:
@@ -46,12 +49,18 @@ def describe_key_prefix(key: str) -> dict[str, Any]:
 
 
 def ping_database(database_url: str, schema_path: Path, timeout_s: float) -> dict[str, Any]:
-    """Execute SELECT 1 and apply backend/db/schema.sql idempotently."""
+    """Execute SELECT 1, version check, FOR UPDATE, WITH RECURSIVE, and schema.sql."""
     t0 = time.perf_counter()
+    captured_at = datetime.now(timezone.utc).isoformat()
     if not database_url:
         return {
             "ok": False,
+            "capturedAt": captured_at,
+            "engine": None,
+            "serverVersion": None,
             "select1": False,
+            "forUpdateOk": False,
+            "withRecursiveOk": False,
             "schemaApplied": False,
             "tables": [],
             "latencyMs": 0,
@@ -65,7 +74,30 @@ def ping_database(database_url: str, schema_path: Path, timeout_s: float) -> dic
                 cur.execute("SELECT 1")
                 row = cur.fetchone()
                 select_ok = bool(row and row[0] == 1)
+                cur.execute("SELECT version()")
+                ver_row = cur.fetchone()
+                server_version = str(ver_row[0]) if ver_row and ver_row[0] else ""
+                engine = (
+                    "yugabytedb"
+                    if ("YB-" in server_version or "yugabyte" in server_version.lower())
+                    else "postgresql"
+                )
                 cur.execute(ddl)
+                cur.execute("SELECT key, status FROM belief_state LIMIT 1 FOR UPDATE")
+                cur.fetchall()
+                for_update_ok = True
+                cur.execute(
+                    """
+                    WITH RECURSIVE c(n) AS (
+                        SELECT 1
+                        UNION ALL
+                        SELECT n + 1 FROM c WHERE n < 3
+                    )
+                    SELECT COUNT(*) FROM c
+                    """
+                )
+                rec_row = cur.fetchone()
+                with_recursive_ok = bool(rec_row and rec_row[0] == 3)
                 cur.execute(
                     """
                     SELECT table_name
@@ -78,8 +110,13 @@ def ping_database(database_url: str, schema_path: Path, timeout_s: float) -> dic
             conn.commit()
         latency_ms = int(round((time.perf_counter() - t0) * 1000))
         return {
-            "ok": select_ok,
+            "ok": select_ok and for_update_ok and with_recursive_ok,
+            "capturedAt": captured_at,
+            "engine": engine,
+            "serverVersion": server_version,
             "select1": select_ok,
+            "forUpdateOk": for_update_ok,
+            "withRecursiveOk": with_recursive_ok,
             "schemaApplied": True,
             "tables": tables,
             "latencyMs": latency_ms,
@@ -89,7 +126,12 @@ def ping_database(database_url: str, schema_path: Path, timeout_s: float) -> dic
         latency_ms = int(round((time.perf_counter() - t0) * 1000))
         return {
             "ok": False,
+            "capturedAt": captured_at,
+            "engine": None,
+            "serverVersion": None,
             "select1": False,
+            "forUpdateOk": False,
+            "withRecursiveOk": False,
             "schemaApplied": False,
             "tables": [],
             "latencyMs": latency_ms,
@@ -99,6 +141,10 @@ def ping_database(database_url: str, schema_path: Path, timeout_s: float) -> dic
 
 async def run_pings(output_path: Path, targets: set[str]) -> int:
     load_dotenv(ROOT / ".env", override=False)
+    if MAIN_ENV_PATH.is_file():
+        load_dotenv(MAIN_ENV_PATH, override=False)
+    os.environ.setdefault("MINIMAX_MODEL", PINNED_MINIMAX_MODEL)
+    os.environ.setdefault("GEMINI_MODEL", PINNED_GEMINI_MODEL)
     timeout_ms = int(os.getenv("EXTERNAL_TIMEOUT_MS", "10000"))
     database_url = os.getenv("DATABASE_URL", "").strip()
 
@@ -115,7 +161,8 @@ async def run_pings(output_path: Path, targets: set[str]) -> int:
         db_res = ping_database(database_url, DEFAULT_SCHEMA, timeout_s=timeout_ms / 1000.0)
         existing["db"] = db_res
         print(
-            f"[db] ok={db_res['ok']} schemaApplied={db_res['schemaApplied']} "
+            f"[db] ok={db_res['ok']} engine={db_res.get('engine')} "
+            f"forUpdate={db_res.get('forUpdateOk')} withRecursive={db_res.get('withRecursiveOk')} "
             f"tables={len(db_res['tables'])} latencyMs={db_res['latencyMs']}"
         )
 
@@ -130,7 +177,9 @@ async def run_pings(output_path: Path, targets: set[str]) -> int:
         )
         existing["minimax"] = {
             "ok": mm_res["ok"],
+            "capturedAt": datetime.now(timezone.utc).isoformat(),
             "latencyMs": mm_res["latencyMs"],
+            "requestedModel": llm.minimax_model,
             "model": mm_res["model"],
             "usage": mm_res["usage"],
             "keyPrefix": mm_key_meta["prefix"],
@@ -138,7 +187,7 @@ async def run_pings(output_path: Path, targets: set[str]) -> int:
             "error": mm_res["error"],
         }
         print(
-            f"[minimax] ok={mm_res['ok']} model={mm_res['model']} "
+            f"[minimax] ok={mm_res['ok']} requested={llm.minimax_model} model={mm_res['model']} "
             f"keyPrefix={mm_key_meta['prefix']!r} keyLength={mm_key_meta['length']} "
             f"usage={mm_res['usage']} latencyMs={mm_res['latencyMs']}"
         )
@@ -152,14 +201,16 @@ async def run_pings(output_path: Path, targets: set[str]) -> int:
         )
         existing["gemini"] = {
             "ok": gem_res["ok"],
+            "capturedAt": datetime.now(timezone.utc).isoformat(),
             "latencyMs": gem_res["latencyMs"],
+            "requestedModel": llm.gemini_model,
             "model": gem_res["model"],
             "usage": gem_res["usage"],
             "error": gem_res["error"],
         }
         print(
             f"[gemini] ok={gem_res['ok']} model={gem_res['model']} "
-            f"usage={gem_res['usage']} latencyMs={gem_res['latencyMs']}"
+            f"usage={gem_res['usage']} latencyMs={gem_res['latencyMs']} error={gem_res['error']}"
         )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)

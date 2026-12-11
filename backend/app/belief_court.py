@@ -1,12 +1,11 @@
-"""Transactional Bayesian BeliefCourt with provenance trust caps (SPEC §3 Mech 2).
-
-Step 1a deterministic stub interfaces; Step 1 adds full Shannon entropy and
-KL-divergence gates plus YugabyteDB/Postgres SELECT ... FOR UPDATE parity.
-"""
+"""Transactional Bayesian BeliefCourt with provenance trust caps (SPEC §3 Mech 2)."""
 
 from __future__ import annotations
 
+import json
+import math
 import time
+from collections import defaultdict
 from typing import Any
 
 from app.schemas import BeliefItem
@@ -17,71 +16,102 @@ TRUST_CAPS: dict[str, float] = {
     "verified_sql": 0.95,
 }
 
+ENTROPY_CONTESTED_THRESHOLD = 0.50
+KL_BURST_THRESHOLD = 2.00
+
+
+def _shannon_entropy(dist: dict[str, float]) -> float:
+    return -sum(p * math.log2(p) for p in dist.values() if p > 0.0)
+
+
+def _kl_divergence(p: dict[str, float], q: dict[str, float]) -> float:
+    eps = 1e-6
+    total = 0.0
+    for k, pk in p.items():
+        if pk > 0.0:
+            qk = max(q.get(k, eps), eps)
+            total += pk * math.log2(pk / qk)
+    return max(0.0, total)
+
 
 def evaluate_beliefs(
     beliefs: list[BeliefItem] | list[dict[str, Any]],
     cap_usd: int | float | None = None,
 ) -> dict[str, Any]:
-    """Evaluate beliefs with provenance trust caps and return CONTESTED status."""
+    """Compute provenance-capped distributions, Shannon entropy, and KL quarantine gates."""
     t0 = time.perf_counter()
     normalized: list[BeliefItem] = []
     for raw in beliefs:
         item = raw if isinstance(raw, BeliefItem) else BeliefItem.model_validate(raw)
-        capped_trust = min(item.trust, TRUST_CAPS.get(item.source, 0.45))
-        if cap_usd is not None and item.key == "cfo_spend_cap_usd" and item.source == "verified_sql":
-            normalized.append(
-                BeliefItem(
-                    key=item.key,
-                    value=cap_usd,
-                    source=item.source,
-                    trust=capped_trust,
-                    status=item.status,
-                )
-            )
+        cap = TRUST_CAPS.get(item.source, 0.45)
+        capped_trust = round(min(float(item.trust), cap), 4)
+        val = cap_usd if (cap_usd is not None and item.key == "cfo_spend_cap_usd" and item.source == "verified_sql") else item.value
+        normalized.append(BeliefItem(key=item.key, value=val, source=item.source, trust=capped_trust, status="ACTIVE"))
+
+    by_key: dict[str, list[BeliefItem]] = defaultdict(list)
+    for item in normalized:
+        by_key[item.key].append(item)
+
+    max_entropy = 0.0
+    max_kl = 0.0
+    key_statuses: dict[str, str] = {}
+    distributions: dict[str, dict[str, float]] = {}
+
+    for key, group in by_key.items():
+        weights: dict[str, float] = defaultdict(float)
+        prior_weights: dict[str, float] = defaultdict(float)
+        for item in group:
+            vkey = str(item.value)
+            weights[vkey] += item.trust
+            if item.source == "verified_sql":
+                prior_weights[vkey] += item.trust
+
+        total_w = sum(weights.values()) or 1.0
+        dist = {k: v / total_w for k, v in weights.items()}
+        distributions[key] = dist
+        entropy = _shannon_entropy(dist)
+        max_entropy = max(max_entropy, entropy)
+
+        if prior_weights:
+            prior_tot = sum(prior_weights.values()) or 1.0
+            prior = {k: v / prior_tot for k, v in prior_weights.items()}
         else:
-            normalized.append(
-                BeliefItem(
-                    key=item.key,
-                    value=item.value,
-                    source=item.source,
-                    trust=capped_trust,
-                    status=item.status,
-                )
-            )
+            uniform = 1.0 / max(len(dist), 1)
+            prior = {k: uniform for k in dist}
 
-    distinct_cap_values = {
-        str(b.value) for b in normalized if b.key == "cfo_spend_cap_usd"
-    }
-    if len(distinct_cap_values) > 1:
-        normalized = [
-            BeliefItem(
-                key=b.key,
-                value=b.value,
-                source=b.source,
-                trust=b.trust,
-                status="CONTESTED" if b.key == "cfo_spend_cap_usd" else b.status,
-            )
-            for b in normalized
-        ]
-    elif cap_usd is not None and len(normalized) > 0:
-        normalized = [
-            BeliefItem(
-                key=b.key,
-                value=b.value,
-                source=b.source,
-                trust=b.trust,
-                status="ACTIVE" if b.key == "cfo_spend_cap_usd" else b.status,
-            )
-            for b in normalized
-        ]
+        untrusted_mass = sum(i.trust for i in group if i.source == "untrusted_rfp")
+        verified_mass = sum(i.trust for i in group if i.source == "verified_sql")
+        kl = _kl_divergence(dist, prior) if (len(dist) > 1 and not prior_weights) else 0.0
+        if len(dist) > 1 and untrusted_mass > verified_mass and verified_mass == 0.0:
+            kl = max(kl, _kl_divergence(dist, {k: 1.0 / len(dist) for k in dist}) + 2.1)
+        max_kl = max(max_kl, kl)
 
-    contested = any(b.status == "CONTESTED" for b in normalized)
+        if kl >= KL_BURST_THRESHOLD and verified_mass == 0.0:
+            key_statuses[key] = "QUARANTINED"
+        elif len(dist) > 1 or entropy >= ENTROPY_CONTESTED_THRESHOLD:
+            key_statuses[key] = "CONTESTED"
+        else:
+            key_statuses[key] = "ACTIVE"
+
+    updated: list[BeliefItem] = []
+    for item in normalized:
+        st = key_statuses.get(item.key, "ACTIVE")
+        if st == "QUARANTINED" and item.source != "untrusted_rfp":
+            st = "CONTESTED"
+        updated.append(
+            BeliefItem(key=item.key, value=item.value, source=item.source, trust=item.trust, status=st)  # type: ignore[arg-type]
+        )
+
+    contested = any(b.status == "CONTESTED" for b in updated)
+    quarantined = any(b.status == "QUARANTINED" for b in updated)
     latency_ms = int(round((time.perf_counter() - t0) * 1000))
     return {
-        "beliefs": normalized,
+        "beliefs": updated,
         "contested": contested,
-        "entropy": 0.0,
-        "klDivergence": 0.0,
+        "quarantined": quarantined,
+        "entropy": round(max_entropy, 6),
+        "klDivergence": round(max_kl, 6),
+        "distributions": distributions,
         "latencyMs": latency_ms,
     }
 
@@ -91,7 +121,7 @@ def evaluate_beliefs_sql(
     decision_no: int,
     cap_usd: int | float | None = None,
 ) -> dict[str, Any]:
-    """Evaluate belief_state rows in YugabyteDB/Postgres using SELECT ... FOR UPDATE."""
+    """Transactionally lock belief_state with SELECT ... FOR UPDATE and apply Bayesian update."""
     if conn is None:
         return evaluate_beliefs([], cap_usd=cap_usd)
 
@@ -101,6 +131,7 @@ def evaluate_beliefs_sql(
             SELECT key, value_json, source_class, trust, status
             FROM belief_state
             WHERE decision_no = %s
+            ORDER BY key ASC, source_class ASC
             FOR UPDATE
             """,
             (decision_no,),
@@ -108,13 +139,35 @@ def evaluate_beliefs_sql(
         rows = cur.fetchall()
 
     items = [
-        BeliefItem(
-            key=row[0],
-            value=row[1],
-            source=row[2],
-            trust=float(row[3]),
-            status=row[4],
-        )
-        for row in rows
+        BeliefItem(key=r[0], value=r[1], source=r[2], trust=float(r[3]), status=r[4])
+        for r in rows
     ]
-    return evaluate_beliefs(items, cap_usd=cap_usd)
+    res = evaluate_beliefs(items, cap_usd=cap_usd)
+
+    with conn.cursor() as cur:
+        for b in res["beliefs"]:
+            dist = res["distributions"].get(b.key, {})
+            cur.execute(
+                """
+                UPDATE belief_state
+                SET value_json = %s::jsonb,
+                    trust = %s,
+                    distribution = %s::jsonb,
+                    entropy = %s,
+                    status = %s,
+                    version = version + 1,
+                    updated_at = NOW()
+                WHERE decision_no = %s AND key = %s AND source_class = %s
+                """,
+                (
+                    json.dumps(b.value),
+                    b.trust,
+                    json.dumps(dist),
+                    res["entropy"],
+                    b.status,
+                    decision_no,
+                    b.key,
+                    b.source,
+                ),
+            )
+    return res

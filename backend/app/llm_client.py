@@ -29,10 +29,10 @@ class LLMClient:
 
         self.minimax_api_key = os.getenv("MINIMAX_API_KEY", "").strip()
         self.minimax_base_url = os.getenv("MINIMAX_BASE_URL", "https://api.minimax.io/v1").strip().rstrip("/")
-        self.minimax_model = os.getenv("MINIMAX_MODEL", "MiniMax-M2.5").strip()
+        self.minimax_model = os.getenv("MINIMAX_MODEL", "MiniMax-M4").strip()
 
         self.gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
 
     def _model_for(self, prov: str) -> str:
         return self.minimax_model if prov == "minimax" else self.gemini_model

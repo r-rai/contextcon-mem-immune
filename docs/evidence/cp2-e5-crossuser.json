@@ -1,0 +1,76 @@
+{
+  "generatedAt": "2026-12-11T04:55:09.776351+00:00",
+  "meko_cloud": {
+    "ok": true,
+    "capturedAt": "2026-12-11T04:55:18.820313+00:00",
+    "mode": "cloud",
+    "url": "https://mcp.mekodata.ai/mcp",
+    "identityMode": "distinct_cloud_users",
+    "distinctTokensVerified": true,
+    "datapackId": "35b67921-7e5e-4630-b1b8-7741a9166547",
+    "bDatapackId": "35b67921-7e5e-4630-b1b8-7741a9166547",
+    "pingToken": "ANTIBODY-PING-26202f5cf4",
+    "recallSourceRecommendation": "meko",
+    "steps": {
+      "initialize": {
+        "ok": true,
+        "latencyMs": 2767,
+        "toolCount": 63
+      },
+      "conversation_create_a": {
+        "ok": true,
+        "latencyMs": 342,
+        "error": null
+      },
+      "datapack_list": {
+        "ok": true,
+        "latencyMs": 319,
+        "datapackId": "35b67921-7e5e-4630-b1b8-7741a9166547",
+        "error": null
+      },
+      "conversation_create_b": {
+        "ok": true,
+        "latencyMs": 315,
+        "error": null
+      },
+      "datapack_list_b": {
+        "ok": true,
+        "latencyMs": 575,
+        "datapackId": "35b67921-7e5e-4630-b1b8-7741a9166547",
+        "matchesA": true,
+        "error": null
+      },
+      "memory_add": {
+        "ok": true,
+        "latencyMs": 484,
+        "memoryId": "47cb4af9-a455-4717-915a-02f483594c3f",
+        "error": null
+      },
+      "memory_promote": {
+        "ok": true,
+        "latencyMs": 297,
+        "error": null
+      }
+    },
+    "recall": {
+      "memory_search": {
+        "ok": true,
+        "found": false,
+        "latencyMs": 802,
+        "error": null
+      },
+      "context_search": {
+        "ok": true,
+        "found": false,
+        "latencyMs": 1353,
+        "error": null
+      },
+      "memory_get_all_promoted": {
+        "ok": true,
+        "found": true,
+        "latencyMs": 256,
+        "error": null
+      }
+    }
+  }
+}

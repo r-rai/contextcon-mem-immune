@@ -27,8 +27,8 @@ import httpx
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_OUTPUT = ROOT / "docs" / "evidence" / "cp1-pings.json"
-DEFAULT_LOCAL_TOKEN_PATH = Path("/tmp/meko-cp1-local/client.token")
+DEFAULT_OUTPUT = ROOT / "docs" / "evidence" / "cp2-e5-crossuser.json"
+MAIN_ENV_PATH = Path("/home/ravi/hackathons/contextcon-mem-immune/.env")
 
 
 def _extract_mcp_json(resp: httpx.Response) -> dict[str, Any]:
@@ -259,33 +259,34 @@ def _extract_memory_id(add_payload: Any) -> str | None:
 
 def _resolve_local_token() -> str | None:
     tok = os.getenv("MEKO_LOCAL_TOKEN", "").strip()
-    if tok:
-        return tok
-    if DEFAULT_LOCAL_TOKEN_PATH.is_file():
-        return DEFAULT_LOCAL_TOKEN_PATH.read_text(encoding="utf-8").strip() or None
-    return None
+    return tok or None
 
 
 async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
+    captured_at = datetime.now(timezone.utc).isoformat()
     if mode == "cloud":
         url = os.getenv("MEKO_MCP_URL", "https://mcp.mekodata.ai/mcp").strip()
         token_a = os.getenv("MEKO_API_KEY", "").strip()
-        token_b = os.getenv("MEKO_API_KEY_AGENT_B", "").strip() or token_a
+        token_b_env = os.getenv("MEKO_API_KEY_AGENT_B", "").strip()
+        token_b = token_b_env or token_a
         if not token_a:
             return {
                 "ok": False,
+                "capturedAt": captured_at,
                 "mode": "cloud",
                 "error": "MEKO_API_KEY is not set in environment",
                 "steps": {},
             }
+        distinct_tokens = bool(token_b_env and token_b_env != token_a)
         identity_mode = (
-            "distinct_cloud_users" if os.getenv("MEKO_API_KEY_AGENT_B", "").strip() else "distinct_agent_id_shared_key"
+            "distinct_cloud_users" if distinct_tokens else "distinct_agent_id_shared_key"
         )
     else:
         base_local = os.getenv("MEKO_LOCAL_URL", "http://127.0.0.1:7777").strip().rstrip("/")
         url = base_local if base_local.endswith("/mcp") else f"{base_local}/mcp"
         token_a = _resolve_local_token() or ""
         token_b = token_a
+        distinct_tokens = False
         identity_mode = "distinct_agent_id_shared_local_token"
 
     ping_token = f"ANTIBODY-PING-{uuid.uuid4().hex[:10]}"
@@ -357,19 +358,48 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
                 dp_id = cr_payload.get("datapack_id") or cr_payload.get("id")
             steps["datapack_create"] = {"ok": ok_cr, "latencyMs": ms_cr, "datapackId": dp_id, "error": err_cr}
 
-        # 3. Conversation B in the same datapack
+        # 3. Conversation B in the same datapack (plus check B's datapack_list for shared datapacks)
         ok_cb, cb_payload, ms_cb, err_cb = await client_b.call_tool(
             http,
             "conversation_create",
             {
-                "title": f"CP1 E5 Agent B ({ping_token})",
+                "title": f"CP2 E5 Agent B ({ping_token})",
                 "agent_id": "security_reviewer",
                 "datapack_id": dp_id,
-                "metadata": {"cp": "CP1", "role": "agent_b"},
+                "metadata": {"cp": "CP2", "role": "agent_b"},
             },
         )
-        conv_b = cb_payload.get("id") if (ok_cb and isinstance(cb_payload, dict)) else conv_a
-        steps["conversation_create_b"] = {"ok": ok_cb, "latencyMs": ms_cb, "error": err_cb}
+        conv_b = cb_payload.get("id") if (ok_cb and isinstance(cb_payload, dict)) else None
+        if not conv_b:
+            ok_cb2, cb_payload2, ms_cb2, err_cb2 = await client_b.call_tool(
+                http,
+                "conversation_create",
+                {
+                    "title": f"CP2 E5 Agent B fallback ({ping_token})",
+                    "agent_id": "security_reviewer",
+                    "metadata": {"cp": "CP2", "role": "agent_b"},
+                },
+            )
+            conv_b = cb_payload2.get("id") if (ok_cb2 and isinstance(cb_payload2, dict)) else None
+            steps["conversation_create_b_own_dp"] = {
+                "ok": ok_cb2 and bool(conv_b),
+                "latencyMs": ms_cb2,
+                "error": err_cb2,
+            }
+        steps["conversation_create_b"] = {"ok": ok_cb and bool(conv_b), "latencyMs": ms_cb, "error": err_cb}
+        b_shared_dp = None
+        if conv_b:
+            ok_bdp, bdp_payload, ms_bdp, err_bdp = await client_b.call_tool(
+                http, "datapack_list", {"conversation_id": conv_b, "limit": 10}
+            )
+            b_shared_dp = _extract_datapack_id(bdp_payload) if ok_bdp else None
+            steps["datapack_list_b"] = {
+                "ok": ok_bdp,
+                "latencyMs": ms_bdp,
+                "datapackId": b_shared_dp,
+                "matchesA": bool(b_shared_dp and b_shared_dp == dp_id),
+                "error": err_bdp,
+            }
 
         # 4. Agent A memory_add
         ok_add, add_payload, ms_add, err_add = await client_a.call_tool(
@@ -455,14 +485,24 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
             recall[key_label] = {"ok": ok_r, "found": found, "latencyMs": ms_r, "error": err_r}
 
     overall_ok = bool(steps.get("initialize", {}).get("ok") and ok_add and ok_prom)
-    recall_source = "meko" if recall.get("memory_search", {}).get("found") else "proxy_fallback"
+    recall_source = (
+        "meko"
+        if (
+            recall.get("memory_search", {}).get("found")
+            or recall.get("memory_get_all_promoted", {}).get("found")
+        )
+        else "proxy_fallback"
+    )
 
     return {
         "ok": overall_ok,
+        "capturedAt": datetime.now(timezone.utc).isoformat(),
         "mode": mode,
         "url": url,
         "identityMode": identity_mode,
+        "distinctTokensVerified": distinct_tokens,
         "datapackId": dp_id,
+        "bDatapackId": b_shared_dp,
         "pingToken": ping_token,
         "recallSourceRecommendation": recall_source,
         "steps": steps,
@@ -472,6 +512,8 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
 
 async def main_async(modes: list[str], output_path: Path) -> int:
     load_dotenv(ROOT / ".env", override=False)
+    if MAIN_ENV_PATH.is_file():
+        load_dotenv(MAIN_ENV_PATH, override=False)
     timeout_s = float(os.getenv("EXTERNAL_TIMEOUT_MS", "10000")) / 1000.0
 
     existing: dict[str, Any] = {}

@@ -1,0 +1,50 @@
+{
+  "generatedAt": "2026-12-11T04:55:05.125571+00:00",
+  "db": {
+    "ok": true,
+    "capturedAt": "2026-12-11T04:55:05.125582+00:00",
+    "engine": "yugabytedb",
+    "serverVersion": "PostgreSQL 15.12-YB-2026.1.3.2-b0 on x86_64-pc-linux-gnu, compiled by clang version 21.1.1 (https://github.com/yugabyte/llvm-project.git efca861cc42178cc4c555d605b36c79d7d121cc1), 64-bit",
+    "select1": true,
+    "forUpdateOk": true,
+    "withRecursiveOk": true,
+    "schemaApplied": true,
+    "tables": [
+      "agent_acl",
+      "antibodies",
+      "belief_state",
+      "datapack_canaries",
+      "quarantine_log",
+      "receipts",
+      "trace_lineage"
+    ],
+    "latencyMs": 472,
+    "error": null
+  },
+  "minimax": {
+    "ok": true,
+    "capturedAt": "2026-12-11T04:55:06.908886+00:00",
+    "latencyMs": 1310,
+    "requestedModel": "MiniMax-M4",
+    "model": "MiniMax-M4",
+    "usage": {
+      "input_tokens": 206,
+      "output_tokens": 16
+    },
+    "keyPrefix": "sk-cp-",
+    "keyLength": 125,
+    "error": null
+  },
+  "gemini": {
+    "ok": true,
+    "capturedAt": "2026-12-11T04:55:09.505680+00:00",
+    "latencyMs": 2596,
+    "requestedModel": "gemini-3.8-flash",
+    "model": "gemini-3.8-flash",
+    "usage": {
+      "input_tokens": 9,
+      "output_tokens": 0
+    },
+    "error": null
+  }
+}
