@@ -17,7 +17,6 @@ from app.schemas import DecisionTrace, RunLabel, SeedData
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SEED_PATH = ROOT / "seed" / "demo-data.json"
-DEFAULT_LOCAL_TOKEN_PATH = Path("/tmp/meko-cp1-local/client.token")
 
 
 def _extract_mcp_json(resp: httpx.Response) -> dict[str, Any]:
@@ -166,15 +165,7 @@ class MekoClient:
 
     @staticmethod
     def _resolve_local_token() -> str:
-        tok = os.getenv("MEKO_LOCAL_TOKEN", "").strip()
-        if tok:
-            return tok
-        if DEFAULT_LOCAL_TOKEN_PATH.is_file():
-            try:
-                return DEFAULT_LOCAL_TOKEN_PATH.read_text(encoding="utf-8").strip()
-            except OSError:
-                return ""
-        return ""
+        return os.getenv("MEKO_LOCAL_TOKEN", "").strip()
 
     @property
     def run_label(self) -> RunLabel:

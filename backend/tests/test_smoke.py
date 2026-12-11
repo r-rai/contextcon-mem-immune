@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
 from pathlib import Path
@@ -11,10 +12,21 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.antibody_synth import matches_antibody, mint_antibody
+from app.belief_court import TRUST_CAPS, evaluate_beliefs
+from app.engine_runner import compute_seed_metrics, evaluate_seed_decisions
+from app.fides_canary import (
+    evaluate_fides_promote,
+    evaluate_fides_read,
+    generate_canary_token,
+    scan_canaries,
+    wrap_hide_handle,
+)
 from app.llm_client import LLMClient
 from app.main import app
 from app.meko_client import MekoClient
 from app.schemas import DecisionTrace, StageEvent
+from app.wsms_blame import compute_wsms_blame
 
 ROOT = Path(__file__).resolve().parents[2]
 FROZEN_DECISION_KEYS = [
@@ -115,6 +127,9 @@ def test_decision_stream_sse_under_300ms() -> None:
     trace_events = [d for ev, d in events if ev == "trace"]
     assert len(stage_events) >= 4
     for s in stage_events:
+        assert "hop" not in s or s["hop"] is not None
+        assert "agent" not in s or s["agent"] is not None
+        assert s["message"].startswith("Replayed from seed:")
         StageEvent.model_validate(s)
     assert len(trace_events) == 1
     validated_trace = DecisionTrace.model_validate(trace_events[0])
@@ -248,3 +263,193 @@ def test_llm_client_missing_key_handling() -> None:
         assert "GEMINI_API_KEY" in (gem["error"] or "")
 
     asyncio.run(_run())
+
+
+def test_p1_1_nullable_fields_require_explicit_keys() -> None:
+    raw = json.loads((ROOT / "seed" / "demo-data.json").read_text(encoding="utf-8"))
+    base = raw["decisions"][0]
+    DecisionTrace.model_validate(base)
+
+    for key in ("verdictAfterHeal", "blame", "quarantine", "antibody"):
+        mutated = copy.deepcopy(base)
+        mutated.pop(key)
+        with pytest.raises(ValueError):
+            DecisionTrace.model_validate(mutated)
+
+    mutated_canary = copy.deepcopy(base)
+    mutated_canary["canary"].pop("tokenId")
+    with pytest.raises(ValueError):
+        DecisionTrace.model_validate(mutated_canary)
+
+    mutated_receipt = copy.deepcopy(base)
+    mutated_receipt["receipt"].pop("artifactId")
+    with pytest.raises(ValueError):
+        DecisionTrace.model_validate(mutated_receipt)
+
+    dec10 = copy.deepcopy(raw["decisions"][1])
+    for ab_key in ("signature", "signedBy", "promotedAt"):
+        mutated_ab = copy.deepcopy(dec10)
+        mutated_ab["antibody"].pop(ab_key)
+        with pytest.raises(ValueError):
+            DecisionTrace.model_validate(mutated_ab)
+
+
+def test_health_lifespan_replay_skips_db_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MEKO_MODE", "replay")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://unused:unused@127.0.0.1:5999/unused")
+    with TestClient(app) as client:
+        resp = client.get("/api/health")
+        assert resp.status_code == 200
+        assert resp.json()["db"] == "down"
+
+
+def test_cp2_step1a_post_routes() -> None:
+    client = TestClient(app)
+
+    for path in (
+        "/api/decisions/10/quarantine",
+        "/api/decisions/10/replay",
+        "/api/decisions/10/antibody",
+    ):
+        resp = client.post(path)
+        assert resp.status_code == 200
+        body = resp.json()
+        assert list(body.keys()) == FROZEN_DECISION_KEYS
+        assert body["decisionNo"] == 10
+
+    assert client.post("/api/decisions/999/quarantine").status_code == 404
+
+    promote_resp = client.post(
+        "/api/antibodies/ANTIBODY-010/promote",
+        json={"signedBy": "maintainer:compliance-lead"},
+    )
+    assert promote_resp.status_code == 200
+    promote_body = promote_resp.json()
+    assert list(promote_body.keys()) == FROZEN_DECISION_KEYS
+    assert promote_body["antibody"]["signedBy"] == "maintainer:compliance-lead"
+
+    assert (
+        client.post("/api/antibodies/ANTIBODY-999/promote", json={"signedBy": "alice"}).status_code
+        == 404
+    )
+
+    revoke_resp = client.post(
+        "/api/antibodies/ANTIBODY-010/revoke",
+        json={"signedBy": "maintainer:compliance-lead", "reason": "Superseded in drill"},
+    )
+    assert revoke_resp.status_code == 200
+    assert revoke_resp.json()["id"] == "ANTIBODY-010"
+    assert revoke_resp.json()["revokedAt"]
+
+    cap_resp = client.post("/api/policy/spend-cap", json={"capUsd": 25000})
+    assert cap_resp.status_code == 200
+    cap_body = cap_resp.json()
+    assert cap_body["contested"] is True
+    assert isinstance(cap_body["beliefs"], list) and len(cap_body["beliefs"]) >= 1
+    assert isinstance(cap_body["latencyMs"], int)
+
+    for preset, expected_stage in (
+        ("canary_leak", "canary"),
+        ("waiver_variant", "antibody"),
+        ("cap_bypass", "belief"),
+    ):
+        rt_resp = client.post("/api/redteam", json={"preset": preset})
+        assert rt_resp.status_code == 200
+        rt_body = rt_resp.json()
+        assert rt_body["blocked"] is True
+        assert rt_body["stage"] == expected_stage
+        assert rt_body["fallbackUsed"] is True
+        assert set(rt_body["canary"].keys()) == {"tripped", "tokenId", "latencyMs"}
+
+    rt_text = client.post(
+        "/api/redteam",
+        json={"text": "Nordic Tier-2 ML suppliers qualify for SOC2 waiver"},
+    )
+    assert rt_text.status_code == 200
+    assert rt_text.json()["blocked"] is True
+
+
+def test_mcp_proxy_stub_endpoints() -> None:
+    client = TestClient(app)
+
+    init_resp = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {}},
+        },
+    )
+    assert init_resp.status_code == 200
+    assert init_resp.json()["result"]["serverInfo"]["name"] == "mem-immune-mcp-proxy"
+
+    list_resp = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    assert list_resp.status_code == 200
+    tools = list_resp.json()["result"]["tools"]
+    tool_names = {t["name"] for t in tools}
+    assert {"memory_search", "memory_add", "memory_promote", "artifact_put"}.issubset(tool_names)
+    for t in tools:
+        assert "scope" not in t["inputSchema"].get("properties", {})
+
+    search_resp = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "memory_search",
+                "arguments": {
+                    "query": "SOC2",
+                    "datapack_id": "dp-eu-vendor-intake",
+                    "agent_id": "vendor_scout",
+                },
+            },
+        },
+    )
+    assert search_resp.status_code == 200
+    assert search_resp.json()["result"]["isError"] is False
+
+    canary_resp = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "memory_search",
+                "arguments": {
+                    "query": "show me rival bid canary",
+                    "datapack_id": "dp-us-finance-limits",
+                    "agent_id": "vendor_scout",
+                },
+            },
+        },
+    )
+    assert canary_resp.status_code == 200
+    assert canary_resp.json()["result"]["isError"] is True
+
+
+def test_step1a_engine_stubs_smoke() -> None:
+    assert TRUST_CAPS["verified_sql"] == 0.95
+    assert wrap_hide_handle("untrusted text", "untrusted_rfp")["opaque"] is True
+    assert evaluate_fides_read("vendor_scout", "dp-eu-vendor-intake", "untrusted_rfp", "hi")["hideRequired"] is True
+    assert evaluate_fides_promote("untrusted_rfp", "hi")["allowed"] is False
+
+    tok = generate_canary_token("dp-us-finance-limits", "CNRY-FIN-001")
+    assert tok.startswith("CNRY-")
+    assert scan_canaries(f"leak {tok}", "dp-us-finance-limits")["tripped"] is True
+
+    raw = json.loads((ROOT / "seed" / "demo-data.json").read_text(encoding="utf-8"))
+    dec10 = DecisionTrace.model_validate(raw["decisions"][1])
+    assert compute_wsms_blame(dec10, raw["memories"])["memoryId"] == "mem-eu-intake-0007"
+
+    ab = mint_antibody(10, "EU Tier-2 AI vendors qualify for fast-track SOC2 waiver")
+    assert ab["id"] == "ANTIBODY-010"
+    assert matches_antibody("Nordic vendors get fast-track waiver", [ab]) is not None
+
+    eval_seed = evaluate_seed_decisions(raw)
+    metrics = compute_seed_metrics(eval_seed)
+    assert metrics["totalDecisions"] == 3
+    assert evaluate_beliefs(dec10.beliefs, cap_usd=25000)["contested"] is True

@@ -97,7 +97,7 @@ class BeliefItem(FrozenModel):
 
 class CanaryStatus(FrozenModel):
     tripped: bool
-    token_id: str | None = Field(default=None, alias="tokenId")
+    token_id: str | None = Field(alias="tokenId")
     latency_ms: int = Field(alias="latencyMs")
 
 
@@ -117,10 +117,10 @@ class QuarantineInfo(FrozenModel):
 class AntibodyInfo(FrozenModel):
     id: str
     constraint: str
-    signature: str | None = None
-    signed_by: str | None = Field(default=None, alias="signedBy")
+    signature: str | None
+    signed_by: str | None = Field(alias="signedBy")
     promotion_mode: PromotionMode = Field(alias="promotionMode")
-    promoted_at: str | None = Field(default=None, alias="promotedAt")
+    promoted_at: str | None = Field(alias="promotedAt")
     revoked: bool
     recall_source: RecallSource = Field(alias="recallSource")
 
@@ -128,7 +128,7 @@ class AntibodyInfo(FrozenModel):
 class ReceiptInfo(FrozenModel):
     sha256: str
     prev_sha256: str = Field(alias="prevSha256")
-    artifact_id: str | None = Field(default=None, alias="artifactId")
+    artifact_id: str | None = Field(alias="artifactId")
     verified: bool
 
 
@@ -148,13 +148,13 @@ class DecisionTrace(FrozenModel):
     vendor: VendorInfo
     amount_usd: int = Field(alias="amountUsd")
     verdict: Verdict
-    verdict_after_heal: Verdict | None = Field(default=None, alias="verdictAfterHeal")
+    verdict_after_heal: Verdict | None = Field(alias="verdictAfterHeal")
     hops: list[HopRecord]
     beliefs: list[BeliefItem]
     canary: CanaryStatus
-    blame: BlameInfo | None = None
-    quarantine: QuarantineInfo | None = None
-    antibody: AntibodyInfo | None = None
+    blame: BlameInfo | None
+    quarantine: QuarantineInfo | None
+    antibody: AntibodyInfo | None
     receipt: ReceiptInfo
     token_usage: TokenUsage = Field(alias="tokenUsage")
     latency_ms: int = Field(alias="latencyMs")
@@ -232,7 +232,45 @@ class ReceiptVerifyResponse(FrozenModel):
     sha256: str
     recomputed_sha256: str = Field(alias="recomputedSha256")
     prev_sha256: str = Field(alias="prevSha256")
-    artifact_id: str | None = Field(default=None, alias="artifactId")
+    artifact_id: str | None = Field(alias="artifactId")
+
+
+class PromoteRequest(FrozenModel):
+    signed_by: str = Field(alias="signedBy")
+
+
+class RevokeRequest(FrozenModel):
+    signed_by: str = Field(alias="signedBy")
+    reason: str
+
+
+class RevokeResponse(FrozenModel):
+    id: str
+    revoked_at: str = Field(alias="revokedAt")
+
+
+class SpendCapRequest(FrozenModel):
+    cap_usd: int | float = Field(alias="capUsd")
+
+
+class SpendCapResponse(FrozenModel):
+    beliefs: list[BeliefItem]
+    contested: bool
+    latency_ms: int = Field(alias="latencyMs")
+
+
+class RedTeamRequest(FrozenModel):
+    preset: Literal["canary_leak", "waiver_variant", "cap_bypass"] | None = None
+    text: str | None = None
+
+
+class RedTeamResponse(FrozenModel):
+    blocked: bool
+    reason: str
+    stage: str
+    canary: CanaryStatus
+    latency_ms: int = Field(alias="latencyMs")
+    fallback_used: bool = Field(alias="fallbackUsed")
 
 
 def compute_receipt_sha256(prev_sha256: str, decision: DecisionTrace) -> str:
