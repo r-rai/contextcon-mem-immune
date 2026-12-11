@@ -17,7 +17,7 @@ Close every rc-2 submission P0 and move the judge score where the points are: Us
 - **Rubric Criteria Targeted:**
   - Use of Meko (30%): conversations, artifacts and datapacks written for real (Step 1); cloud recall on the promote → Hop-1 path (Step 2); `knowledgebase_search` used once (Step 2, cuttable).
   - Impact (25%): an "Explain this decision" walkthrough for #10 in five plain sentences, built from trace data (Step 5).
-  - Technical Execution (20%): hosted demo with per-visitor state (Steps 3 and 7); red-team metrics with a real denominator that can fail (Step 4).
+  - Technical Execution (20%): hosted demo with per-visitor state on live YugabyteDB, which also shows "Postgres inside the context" under Use of Meko (Steps 3 and 7); red-team metrics with a real denominator that can fail (Step 4).
   - Innovation (15%): Hop-1 matching tested against benign near-misses, not only attacks (Step 4).
   - Presentation (10%): README line 1 = live URL + #10 before/after image; screenshots at true resolution (Step 6). The deck and video are CP3/CP4 (`presentation-producer`), not this order.
 - **Rules / Conflict Check:** E1 is settled. The verbatim Submission Guide requires a Demo Link and a Presentation, and SPEC §1 and GOALS were updated 2026-12-11. Other rules are unchanged: no `scope` in MCP payloads, Bearer `MEKO_API_KEY` in Cloud mode only, 100% synthetic data, deadline Jan 17, 2027 11:00 PM IST.
@@ -35,7 +35,9 @@ The engines stay zero-LLM. The README claim of "LLM hop reasoning" is **removed*
 Step 1a runs first (Worker 1, small). Steps 1–6 then run in parallel inside SPEC §4 locks. Step 7 (hosting) runs after Steps 3 and 6 merge, and Step 8 integrates and tags.
 
 ### Decisions the user must make (Claude asks them; workers do not wait on them except where noted)
-- **D1 — Hosting accounts and providers** (blocks Step 7 only). The SPEC default is frontend on Vercel, and backend + `/mcp` on Render, Railway or Fly. `MEKO_MODE=cloud` with the user's Meko key goes in the host's secret store, never in the repo. The hosted backend runs **without** `DATABASE_URL` unless the user creates a YugabyteDB Aeon cluster; the live parity test stays a local check.
+- **D1 — Hosting: user's VPS** (user decision 2026-12-11; 6 GB RAM / 4 vCPU; the user will stop other apps on it). Two details are still open and block only Step 7:
+  - (a) the domain or subdomain to point at the VPS (if there is none, use `<ip>.sslip.io`);
+  - (b) who deploys over SSH (the user, Antigravity or Claude).
 - **D2 — LICENSE type** (blocks only the LICENSE file in Step 6). The recommendation is MIT.
 
 ### Design locks for this order (read before coding)
@@ -48,6 +50,7 @@ Step 1a runs first (Worker 1, small). Steps 1–6 then run in parallel inside SP
   - `memory_promote` no longer takes `source_class`, and `memory_get_all` requires `agent_id` (Claude, `b9dde75`).
 - **Lock exceptions** (note them in HANDOFF):
   - Worker 1 writes `docs/evidence/rc3-meko-datapacks.json`, `docs/evidence/rc3-meko-traces.json` and `docs/evidence/rc3-e5-accounts.json` (same exception as CP2 pings).
+  - Worker 1 owns a new `deploy/` folder (`docker-compose.yml`, `Caddyfile`, `deploy/README.md`) plus `backend/Dockerfile`; Worker 2 owns `frontend/Dockerfile`.
   - Worker 2 adds a `prebuild` step that copies `seed/demo-data.json` into `frontend/` (read-only use of a Worker 3 file).
 
 1a. **[Worker 1] Merge + interface first**
@@ -131,10 +134,26 @@ Step 1a runs first (Worker 1, small). Steps 1–6 then run in parallel inside SP
      - `VERIFY_SUBMIT=1 ./scripts/verify.sh` reports no missing-LICENSE or README-asset failure;
      - every link in the README resolves to a file in the repo;
      - the image dimensions are as stated.
-7. **[Worker 1 + Worker 2, after D1 and after Steps 3 + 5 merge] Host it** (closes P0-J6's Demo Link)
-   - Deploy the backend with `MEKO_MODE=cloud`, `MCP_PROXY_TOKEN` and the datapack map, with secrets in the host's store. Deploy the frontend with `BACKEND_URL` pointing at it.
+7. **[Worker 1 + Worker 2, after D1(a)(b) and after Steps 3 + 5 merge] Host it on the user's VPS** (closes P0-J6's Demo Link)
+   - Worker 1 writes `deploy/docker-compose.yml` with four services on one internal network. Only Caddy publishes ports (80/443); the backend, `/mcp` and the DB are never exposed directly.
+     - `yb`: `yugabytedb/yugabyte`, same image and tag as local; `mem_limit: 2.5g`; a named volume; `schema.sql` applied by a one-shot init; port not published.
+     - `backend`: `uvicorn` with `MEKO_MODE=cloud`, `DATABASE_URL=postgresql://yugabyte:<pw>@yb:5433/yugabyte`, `MCP_PROXY_TOKEN` and `MEKO_DATAPACK_MAP_FILE`; `mem_limit: 1g`; healthcheck on `/api/health`.
+     - `frontend`: `next start` with `BACKEND_URL=http://backend:8000`; `mem_limit: 1g`.
+     - `caddy`: automatic HTTPS for the D1(a) domain, proxying `/` → `frontend` and `/api`, `/mcp` → `backend`.
+   - The RAM budget is ~4.5 GB of 6 GB, leaving headroom for the OS. Every service gets `restart: unless-stopped`.
+   - Secrets live in `deploy/.env` **on the VPS only** (gitignored; commit `deploy/.env.example` with every key listed). Never `scp` the local `.env`; copy only the keys `deploy/.env.example` lists. Set a strong YSQL password, even though the DB port is not exposed.
+   - Hardening:
+     - `ufw` allows 22, 80 and 443 only;
+     - the containers run as non-root where the image allows.
+   - `deploy/README.md` documents the steps: `git clone` → fill `deploy/.env` → `docker compose up -d --build` → smoke check. Deploying is pulling `main` and rebuilding; no build happens on a laptop.
    - Rehearse the 3-minute path twice from two browsers at once.
-   - Exit gate: the hosted URL returns 200. Two concurrent sessions don't interfere: session B still sees #10 APPROVED after session A promotes. If Meko is unreachable, the hosted run shows `Recorded Run`. Add the URL to README line 1 and to HANDOFF `Live / Demo Target`.
+   - Exit gates:
+     - `curl -sI https://<domain>/` returns 200, and `/api/health` reports the DB up on YugabyteDB;
+     - two concurrent sessions don't interfere (session B still sees #10 APPROVED after session A promotes);
+     - `/mcp` without the token returns 401;
+     - after `docker compose restart backend`, the demo still works;
+     - with Meko unreachable, the hosted run shows `Recorded Run`.
+   - Add the URL to README line 1 and HANDOFF `Live / Demo Target`. The VPS must stay up through judging and the finalist live demo (date TBD).
 8. **[Any, after merge] Integrate and tag**
    - Run `pytest -q` offline, the live YB parity test (`DATABASE_URL=postgresql://yugabyte@127.0.0.1:5434/yugabyte`), `verify_metrics.py --check`, `seed_meko.py --check`, `bash scripts/quickstart.sh` and full `bash scripts/verify.sh`.
    - Fill §6, keep `docs/HANDOFF.md` under 60 lines, and log `/usage` and spend in `docs/AGENT-LOG.md`.
@@ -146,6 +165,7 @@ Cut in this order:
 1. `knowledgebase_search` (Step 2).
 2. Shrink the red-team set to 5 attacks + 5 benign near-misses.
 3. The two-browser rehearsal (keep the two-session test).
+4. YugabyteDB on the VPS: if memory pressure shows, drop the `yb` service and run the hosted backend without `DATABASE_URL`, which falls back to the Python engines. Disclose it in the README.
 
 **Never cut:** recall honesty, the neutral #13 with a computed block, per-visitor state before hosting, the `/mcp` token before hosting, the Step 1 Meko traces with `--check`, and LICENSE/DISCLOSURES.
 
