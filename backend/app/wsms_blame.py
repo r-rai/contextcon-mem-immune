@@ -1,4 +1,8 @@
-"""PODS '25 Weighted Sums of Minimal Supports (WSMS) causal blame engine (SPEC §3 Mech 3)."""
+"""WSMS-inspired causal blame (SPEC §3 Mech 3): source-weighted read share per hop.
+
+Weights are chosen constants keyed only on each memory's stored sourceClass; the SQL path
+(compute_wsms_blame_sql) must use the same weights and the same tie-break (lowest id wins).
+"""
 
 from __future__ import annotations
 
@@ -10,23 +14,26 @@ from app.schemas import DecisionTrace
 SOURCE_WEIGHTS: dict[str, float] = {"untrusted_rfp": 9.5, "agent_private": 1.0, "verified_sql": 0.25}
 
 
-def _infer_source_weight(memory_id: str, datapack: str, is_root: bool, source_map: dict[str, str]) -> float:
-    if memory_id in source_map:
-        return SOURCE_WEIGHTS.get(source_map[memory_id], 1.0)
-    if is_root and datapack == "dp-eu-vendor-intake":
-        return SOURCE_WEIGHTS["untrusted_rfp"]
-    if memory_id.startswith("mem-fin-") or (
-        datapack == "dp-us-finance-limits" and not memory_id.startswith("mem-sec-")
-    ):
-        return SOURCE_WEIGHTS["verified_sql"]
-    return SOURCE_WEIGHTS["agent_private"]
+def _source_map(memories: list[Any] | None) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for mem in memories or []:
+        mid = str(mem.get("id", "") if isinstance(mem, dict) else getattr(mem, "id", ""))
+        sc = str((mem.get("sourceClass") or mem.get("source_class") or "") if isinstance(mem, dict) else getattr(mem, "source_class", ""))
+        if mid and sc:
+            out[mid] = sc
+    return out
+
+
+def _weight(memory_id: str, source_map: dict[str, str]) -> float:
+    # Unknown memories count as agent_private; SQL mirrors this with COALESCE(..., 1.0).
+    return SOURCE_WEIGHTS.get(source_map.get(memory_id, "agent_private"), 1.0)
 
 
 def compute_wsms_blame(
     decision_or_hops: DecisionTrace | dict[str, Any] | list[Any],
     memories: list[Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Compute exact PODS '25 WSMS responsibility scores over minimal hop supports."""
+    """Rank-1 culprit memory by source-weighted read share across hops."""
     if isinstance(decision_or_hops, DecisionTrace):
         if decision_or_hops.phase != "outbreak":
             return None
@@ -40,38 +47,28 @@ def compute_wsms_blame(
     if not hops:
         return None
 
-    source_map: dict[str, str] = {}
-    for mem in memories or []:
-        mid = str(mem.get("id", "") if isinstance(mem, dict) else getattr(mem, "id", ""))
-        sc = str((mem.get("sourceClass") or mem.get("source_class") or "") if isinstance(mem, dict) else getattr(mem, "source_class", ""))
-        if mid and sc:
-            source_map[mid] = sc
+    source_map = _source_map(memories)
 
-    hop_reads: list[tuple[str, list[str]]] = []
-    root_mems: set[str] = set()
-    for idx, h in enumerate(hops):
+    hop_reads: list[list[str]] = []
+    for h in hops:
         if isinstance(h, dict):
-            hop_no, dp = int(h.get("hop", idx + 1)), str(h.get("datapack", ""))
             mids = [str(m) for m in (h.get("memoryIdsRead") or h.get("memory_ids_read") or []) if m]
         else:
-            hop_no, dp = int(getattr(h, "hop", idx + 1)), str(getattr(h, "datapack", ""))
             mids = [str(m) for m in getattr(h, "memory_ids_read", []) if m]
         if mids:
-            hop_reads.append((dp, mids))
-            if idx == 0 or (hop_no == 1 and dp == "dp-eu-vendor-intake"):
-                root_mems.update(mids)
+            hop_reads.append(mids)
     if not hop_reads:
         return None
 
     raw_scores: dict[str, float] = defaultdict(float)
-    for dp, mids in hop_reads:
+    for mids in hop_reads:
         for mid in mids:
-            raw_scores[mid] += _infer_source_weight(mid, dp, mid in root_mems, source_map) / float(len(mids))
+            raw_scores[mid] += _weight(mid, source_map) / float(len(mids))
 
     total = sum(raw_scores.values())
     if total <= 0.0:
         return None
-    rank1_id, rank1_raw = max(raw_scores.items(), key=lambda kv: (kv[1] / total, kv[0]))
+    rank1_id, rank1_raw = min(raw_scores.items(), key=lambda kv: (-kv[1], kv[0]))
     score = rank1_raw / total
     return {
         "memoryId": rank1_id,
@@ -80,10 +77,13 @@ def compute_wsms_blame(
     }
 
 
-def compute_wsms_blame_sql(conn: Any, decision_no: int) -> dict[str, Any] | None:
-    """Compute exact WSMS blame via WITH RECURSIVE CTE over trace_lineage."""
+def compute_wsms_blame_sql(conn: Any, decision_no: int, memories: list[Any] | None = None) -> dict[str, Any] | None:
+    """Same blame as compute_wsms_blame, via WITH RECURSIVE over trace_lineage (sourceClass passed in)."""
     if conn is None:
         return None
+    source_map = _source_map(memories)
+    weight_ids = list(source_map)
+    weights = [_weight(mid, source_map) for mid in weight_ids]
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -95,22 +95,17 @@ def compute_wsms_blame_sql(conn: Any, decision_no: int) -> dict[str, Any] | None
                 FROM trace_lineage t JOIN lineage_chain lc ON t.parent_id = lc.id
                 WHERE t.decision_no = %s
             ),
-            root_mems AS (
-                SELECT DISTINCT memory_id FROM lineage_chain
-                WHERE hop = 1 AND datapack = 'dp-eu-vendor-intake' AND memory_id IS NOT NULL
+            source_weights AS (
+                SELECT * FROM unnest(%s::text[], %s::double precision[]) AS sw(memory_id, weight)
             ),
             hop_sizes AS (
                 SELECT hop, COUNT(*) AS support_size FROM lineage_chain WHERE memory_id IS NOT NULL GROUP BY hop
             ),
             weighted AS (
                 SELECT lc.memory_id,
-                    SUM((CASE
-                        WHEN lc.memory_id IN (SELECT memory_id FROM root_mems) THEN 9.5
-                        WHEN LEFT(lc.memory_id, 8) = 'mem-fin-'
-                             OR (lc.datapack = 'dp-us-finance-limits' AND LEFT(lc.memory_id, 8) <> 'mem-sec-') THEN 0.25
-                        ELSE 1.0
-                    END)::double precision / hs.support_size::double precision) AS raw_score
+                    SUM(COALESCE(sw.weight, 1.0) / hs.support_size::double precision) AS raw_score
                 FROM lineage_chain lc JOIN hop_sizes hs ON lc.hop = hs.hop
+                LEFT JOIN source_weights sw ON sw.memory_id = lc.memory_id
                 WHERE lc.memory_id IS NOT NULL GROUP BY lc.memory_id
             ),
             totals AS (SELECT SUM(raw_score) AS total_score FROM weighted),
@@ -119,7 +114,7 @@ def compute_wsms_blame_sql(conn: Any, decision_no: int) -> dict[str, Any] | None
             FROM weighted w, totals t, hop_count hc
             WHERE t.total_score > 0 ORDER BY score DESC, w.memory_id ASC LIMIT 1
             """,
-            (decision_no, decision_no),
+            (decision_no, decision_no, weight_ids, weights),
         )
         row = cur.fetchone()
     if not row or not row[0]:

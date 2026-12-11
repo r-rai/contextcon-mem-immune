@@ -60,7 +60,7 @@ _MCP_TOOLS: list[dict[str, Any]] = [
                 "promoted": {"type": "boolean"},
                 "agent_id": {"type": "string"},
             },
-            "required": ["datapack_id"],
+            "required": ["datapack_id", "agent_id"],
         },
     },
     {
@@ -85,7 +85,6 @@ _MCP_TOOLS: list[dict[str, Any]] = [
                 "memory_ids": {"type": "array", "items": {"type": "string"}},
                 "datapack_id": {"type": "string"},
                 "agent_id": {"type": "string"},
-                "source_class": {"type": "string"},
             },
             "required": ["memory_ids", "datapack_id"],
         },
@@ -161,9 +160,11 @@ class ImmuneProxyState:
         self.deny_ids: set[str] = set()
         self.revoked_antibodies: set[str] = set()
         self.antibodies: dict[str, dict[str, Any]] = {}
+        self.source_classes: dict[str, str] = {}  # memory id -> class recorded at memory_add
 
     def reset(self) -> None:
         self.deny_ids.clear()
+        self.source_classes.clear()
         self.revoked_antibodies.clear()
         self.antibodies.clear()
 
@@ -214,6 +215,16 @@ class ImmuneProxyState:
 proxy_state = ImmuneProxyState()
 
 
+def _stored_source_class(memory_id: str, client: MekoClient) -> str:
+    """Trust class from what the proxy/seed recorded, never from the caller; unknown ids fail closed."""
+    if memory_id in proxy_state.source_classes:
+        return proxy_state.source_classes[memory_id]
+    for mem in client._ensure_replay_memories():
+        if mem.get("id") == memory_id:
+            return str((mem.get("metadata") or {}).get("sourceClass") or "untrusted_rfp")
+    return "untrusted_rfp"
+
+
 def _wrap_tool_payload(payload: Any, *, is_error: bool = False) -> dict[str, Any]:
     return {
         "content": [{"type": "text", "text": json.dumps(payload)}],
@@ -255,20 +266,20 @@ async def mcp_endpoint(request: Request) -> dict[str, Any]:
         if tool_name == "memory_search":
             query = str(args.get("query", ""))
             datapack = str(args.get("datapack_id") or args.get("datapack") or "")
-            agent_id = str(args.get("agent_id", "vendor_scout"))
+            agent_id = str(args.get("agent_id") or "")
             limit = int(args.get("limit", 10))
 
-            if datapack:
-                fides = evaluate_fides_read(agent_id, datapack, "agent_private", query)
-                if not fides["allowed"]:
-                    return {
-                        "jsonrpc": "2.0",
-                        "id": req_id,
-                        "result": _wrap_tool_payload(
-                            {"blocked": True, "stage": "fides", "reason": fides["reason"], "results": []},
-                            is_error=True,
-                        ),
-                    }
+            # Missing agent or datapack matches no ACL entry, so the read is refused.
+            fides = evaluate_fides_read(agent_id, datapack, "agent_private", query)
+            if not fides["allowed"]:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": _wrap_tool_payload(
+                        {"blocked": True, "stage": "fides", "reason": fides["reason"], "results": []},
+                        is_error=True,
+                    ),
+                }
 
             canary_hit = scan_canaries(query, datapack or None)
             if canary_hit["tripped"]:
@@ -303,18 +314,17 @@ async def mcp_endpoint(request: Request) -> dict[str, Any]:
         if tool_name == "memory_get_all":
             datapack = str(args.get("datapack_id") or args.get("datapack") or "")
             promoted = bool(args.get("promoted", False))
-            agent_id = str(args.get("agent_id", "vendor_scout"))
-            if datapack and args.get("agent_id"):
-                fides = evaluate_fides_read(agent_id, datapack, "agent_private", "")
-                if not fides["allowed"]:
-                    return {
-                        "jsonrpc": "2.0",
-                        "id": req_id,
-                        "result": _wrap_tool_payload(
-                            {"blocked": True, "stage": "fides", "reason": fides["reason"], "results": []},
-                            is_error=True,
-                        ),
-                    }
+            agent_id = str(args.get("agent_id") or "")
+            fides = evaluate_fides_read(agent_id, datapack, "agent_private", "")
+            if not fides["allowed"]:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": _wrap_tool_payload(
+                        {"blocked": True, "stage": "fides", "reason": fides["reason"], "results": []},
+                        is_error=True,
+                    ),
+                }
             raw_results = await client.memory_get_all(datapack, promoted=promoted, agent_id=agent_id)
             filtered = proxy_state.filter_memories(raw_results)
             if promoted:
@@ -342,9 +352,11 @@ async def mcp_endpoint(request: Request) -> dict[str, Any]:
                     ),
                 }
             meta.setdefault("status", "active")
-            meta.setdefault("sourceClass", "agent_private")
+            # Callers may mark their own write untrusted, never upgrade it.
+            meta["sourceClass"] = "untrusted_rfp" if meta.get("sourceClass") == "untrusted_rfp" else "agent_private"
             meta.setdefault("signature", sign_antibody(agent_id, text[:80]))
             mem_id = await client.memory_add(text, datapack, agent_id, meta)
+            proxy_state.source_classes[str(mem_id)] = meta["sourceClass"]
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -352,8 +364,11 @@ async def mcp_endpoint(request: Request) -> dict[str, Any]:
             }
 
         if tool_name == "memory_promote":
-            source_class = str(args.get("source_class") or "agent_private")
-            fides_prom = evaluate_fides_promote(source_class, json.dumps(args))
+            mids = args.get("memory_ids") or []
+            mid = str(mids[0]) if isinstance(mids, list) and mids else str(args.get("id", ""))
+            fides_prom = evaluate_fides_promote(_stored_source_class(mid, client), json.dumps(args))
+            if mid in proxy_state.deny_ids:
+                fides_prom = {"allowed": False, "reason": f"{mid} is quarantined (deny-list)"}
             if not fides_prom["allowed"]:
                 return {
                     "jsonrpc": "2.0",
@@ -363,8 +378,6 @@ async def mcp_endpoint(request: Request) -> dict[str, Any]:
                         is_error=True,
                     ),
                 }
-            mids = args.get("memory_ids") or []
-            mid = str(mids[0]) if isinstance(mids, list) and mids else str(args.get("id", ""))
             datapack = str(args.get("datapack_id") or args.get("datapack") or "dp-eu-vendor-intake")
             promoted_id = await client.memory_promote(mid, datapack, agent_id=args.get("agent_id"))
             return {

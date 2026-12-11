@@ -3,7 +3,7 @@
 Keep this file under 60 lines (gate warns above 80 lines; never delete the required section headings). Append checkpoint usage, LLM spend, and milestone history to `docs/AGENT-LOG.md`.
 
 ## Current Milestone & Live Links
-- **Checkpoint / Phase:** CP2 `rc-2` reviewed (2026-12-11): `reviewer` **BLOCK** (4 code P0s), `judge-auditor` **54/100** + 6 submission P0s — see `docs/plans/cp2-immune-loop.md` §8. Next: Claude drafts the rc-3 work order
+- **Checkpoint / Phase:** CP2 `rc-2` reviewed (2026-12-11): `reviewer` **BLOCK** (4 code P0s, **fixed by Claude** on `claude/hopeful-turing-e2ba45`), `judge-auditor` **54/100** + 6 submission P0s — see `docs/plans/cp2-immune-loop.md` §8. Next: Claude drafts the rc-3 work order
 - **Last Gate (`bash scripts/verify.sh`):** Full `bash scripts/verify.sh` PASS + `pytest -q` (`34 passed, 1 skipped` offline; live YB parity `1 passed` on `:5434`) + `verify_metrics.py --check` (`13/13` receipts) + `scripts/quickstart.sh` PASS · **Tag:** `rc-2`
 - **Active Work Order (`docs/plans/`):** `docs/plans/cp2-immune-loop.md` (§8 = rc-2 carry-over; stays `active` until the rc-3 order supersedes it)
 - **Live / Demo Target:** hosted Demo Link + deck are **required** (verbatim Submission Guide settles E1; SPEC §1 flip pending) + offline `scripts/quickstart.sh` + <5 min video
@@ -17,6 +17,7 @@ Keep this file under 60 lines (gate warns above 80 lines; never delete the requi
 ## Requests (Cross-Lock Edits — Owner Applies & Deletes Line)
 
 ## Recent Decisions & Changed Files
+- [rc-2 P0 fixes, Claude] `/mcp` contract change: `memory_promote` drops the `source_class` arg (class is read from stored metadata), and `memory_get_all` now requires `agent_id`. `compute_wsms_blame_sql(conn, n, memories)` takes the memories list.
 - [rc-2 review] Contract note: `frontend/src/lib/contracts.ts` changed in `5c3ad3d` (new types, `mekoMode` narrowed); wire shape and `schemaVersion: cp0-1` unchanged.
 - [CP0–CP1] Archived to `docs/AGENT-LOG.md`; contracts frozen at `schemaVersion: cp0-1`; `rc-1b` tagged at `670e823`.
 - [CP2 Step 1a — contract note] `backend/app/schemas.py` (`schemaVersion: cp0-1` unchanged, wire shape unchanged): removed `default=None` on nullable fields (`CanaryStatus.token_id`, `AntibodyInfo.{signature,signed_by,promoted_at}`, `ReceiptInfo.artifact_id`, `DecisionTrace.{verdict_after_heal,blame,quarantine,antibody}`) per P1-1 so missing keys fail validation; added §4.2 POST request/response models (`PromoteRequest`, `RevokeRequest`, `RevokeResponse`, `SpendCapRequest`, `SpendCapResponse`, `RedTeamRequest`, `RedTeamResponse`).

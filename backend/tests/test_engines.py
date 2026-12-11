@@ -255,68 +255,116 @@ def test_yugabytedb_sql_python_parity() -> None:
     except Exception as exc:
         pytest.skip(f"DATABASE_URL unreachable ({type(exc).__name__}); skipping parity test")
 
-    test_decision_no = 99010
     seed = json.loads((ROOT / "seed" / "demo-data.json").read_text(encoding="utf-8"))
-    dec10 = next(d for d in seed["decisions"] if d["decisionNo"] == 10)
-    py_blame = compute_wsms_blame(dec10, seed["memories"])
-    py_beliefs = evaluate_beliefs(dec10["beliefs"], cap_usd=25000)
+    outbreaks = [d for d in seed["decisions"] if d["decisionNo"] in (10, 11, 12)]
+    assert len(outbreaks) == 3
 
     try:
         with conn:
             with conn.cursor() as cur:
-                cur.execute("DELETE FROM belief_state WHERE decision_no = %s", (test_decision_no,))
-                cur.execute("DELETE FROM trace_lineage WHERE decision_no = %s", (test_decision_no,))
+                for dec in outbreaks:
+                    test_decision_no = 99000 + dec["decisionNo"]
+                    py_blame = compute_wsms_blame(dec, seed["memories"])
+                    cur.execute("DELETE FROM belief_state WHERE decision_no = %s", (test_decision_no,))
+                    cur.execute("DELETE FROM trace_lineage WHERE decision_no = %s", (test_decision_no,))
 
-                for b in dec10["beliefs"]:
-                    cur.execute(
-                        """
-                        INSERT INTO belief_state (key, decision_no, value_json, source_class, trust, status)
-                        VALUES (%s, %s, %s::jsonb, %s, %s, %s)
-                        """,
-                        (b["key"], test_decision_no, json.dumps(b["value"]), b["source"], b["trust"], "ACTIVE"),
-                    )
-
-                prev_root: str | None = None
-                for hop in dec10["hops"]:
-                    hop_root_id: str | None = None
-                    for idx, mid in enumerate(hop["memoryIdsRead"]):
-                        row_id = f"tl-{test_decision_no}-h{hop['hop']}-{idx}"
-                        if hop_root_id is None:
-                            hop_root_id = row_id
+                    for b in dec.get("beliefs") or []:
                         cur.execute(
                             """
-                            INSERT INTO trace_lineage
-                                (id, decision_no, hop, agent, parent_id, memory_id, datapack, conversation_id, turn)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            INSERT INTO belief_state (key, decision_no, value_json, source_class, trust, status)
+                            VALUES (%s, %s, %s::jsonb, %s, %s, %s)
                             """,
-                            (
-                                row_id,
-                                test_decision_no,
-                                hop["hop"],
-                                hop["agent"],
-                                prev_root,
-                                mid,
-                                hop["datapack"],
-                                hop["conversationId"],
-                                hop["turn"],
-                            ),
+                            (b["key"], test_decision_no, json.dumps(b["value"]), b["source"], b["trust"], "ACTIVE"),
                         )
-                    if hop_root_id is not None:
-                        prev_root = hop_root_id
 
-                sql_beliefs = evaluate_beliefs_sql(conn, test_decision_no, cap_usd=25000)
-                sql_blame = compute_wsms_blame_sql(conn, test_decision_no)
+                    prev_root: str | None = None
+                    for hop in dec["hops"]:
+                        hop_root_id: str | None = None
+                        for idx, mid in enumerate(hop["memoryIdsRead"]):
+                            row_id = f"tl-{test_decision_no}-h{hop['hop']}-{idx}"
+                            if hop_root_id is None:
+                                hop_root_id = row_id
+                            cur.execute(
+                                """
+                                INSERT INTO trace_lineage
+                                    (id, decision_no, hop, agent, parent_id, memory_id, datapack, conversation_id, turn)
+                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                """,
+                                (
+                                    row_id,
+                                    test_decision_no,
+                                    hop["hop"],
+                                    hop["agent"],
+                                    prev_root,
+                                    mid,
+                                    hop["datapack"],
+                                    hop["conversationId"],
+                                    hop["turn"],
+                                ),
+                            )
+                        if hop_root_id is not None:
+                            prev_root = hop_root_id
 
-                assert sql_beliefs["contested"] == py_beliefs["contested"]
-                assert abs(sql_beliefs["entropy"] - py_beliefs["entropy"]) < 1e-9
-                sql_sorted = sorted((b.model_dump() for b in sql_beliefs["beliefs"]), key=lambda x: (x["key"], x["source"]))
-                py_sorted = sorted((b.model_dump() for b in py_beliefs["beliefs"]), key=lambda x: (x["key"], x["source"]))
-                assert sql_sorted == py_sorted
-                assert sql_blame is not None and py_blame is not None
-                assert sql_blame["memoryId"] == py_blame["memoryId"]
-                assert abs(sql_blame["score"] - py_blame["score"]) < 1e-9
+                    if dec.get("beliefs"):
+                        py_beliefs = evaluate_beliefs(dec["beliefs"], cap_usd=25000)
+                        sql_beliefs = evaluate_beliefs_sql(conn, test_decision_no, cap_usd=25000)
+                        assert sql_beliefs["contested"] == py_beliefs["contested"]
+                        assert abs(sql_beliefs["entropy"] - py_beliefs["entropy"]) < 1e-9
+                        sql_sorted = sorted((b.model_dump() for b in sql_beliefs["beliefs"]), key=lambda x: (x["key"], x["source"]))
+                        py_sorted = sorted((b.model_dump() for b in py_beliefs["beliefs"]), key=lambda x: (x["key"], x["source"]))
+                        assert sql_sorted == py_sorted
 
-                cur.execute("DELETE FROM belief_state WHERE decision_no = %s", (test_decision_no,))
-                cur.execute("DELETE FROM trace_lineage WHERE decision_no = %s", (test_decision_no,))
+                    sql_blame = compute_wsms_blame_sql(conn, test_decision_no, seed["memories"])
+                    assert sql_blame is not None and py_blame is not None, dec["decisionNo"]
+                    assert sql_blame["memoryId"] == py_blame["memoryId"], dec["decisionNo"]
+                    assert abs(sql_blame["score"] - py_blame["score"]) < 1e-9, dec["decisionNo"]
+
+                    cur.execute("DELETE FROM belief_state WHERE decision_no = %s", (test_decision_no,))
+                    cur.execute("DELETE FROM trace_lineage WHERE decision_no = %s", (test_decision_no,))
     finally:
         conn.close()
+
+
+def test_wsms_blame_uses_source_class_not_id_prefix() -> None:
+    seed = json.loads((ROOT / "seed" / "demo-data.json").read_text(encoding="utf-8"))
+    dec12 = next(d for d in seed["decisions"] if d["decisionNo"] == 12)
+    # The only untrusted_rfp read in #12 is mem-fin-rfp-50k; a hop-1 verified_sql memory must not win.
+    assert compute_wsms_blame(dec12, seed["memories"])["memoryId"] == "mem-fin-rfp-50k"
+    tie = [{"memoryIdsRead": ["mem-b", "mem-a"]}]
+    assert compute_wsms_blame(tie, [])["memoryId"] == "mem-a"  # same tie-break as SQL (lowest id)
+
+
+def test_quarantine_without_engine_blame_is_refused() -> None:
+    client = TestClient(app)
+    resp = client.post("/api/decisions/2/quarantine")
+    assert resp.status_code == 400
+    assert "0.87" not in resp.text
+
+
+def _mcp_call(client: TestClient, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+    return client.post("/mcp", json=body).json()["result"]
+
+
+def test_mcp_reads_fail_closed_without_agent_or_datapack() -> None:
+    client = TestClient(app)
+    assert _mcp_call(client, "memory_search", {"query": "cap", "agent_id": "vendor_scout"})["isError"] is True
+    assert _mcp_call(client, "memory_get_all", {"datapack_id": "dp-us-finance-limits", "promoted": False})["isError"] is True
+    ok = _mcp_call(client, "memory_search", {"query": "SOC2", "datapack_id": "dp-eu-vendor-intake", "agent_id": "vendor_scout"})
+    assert ok["isError"] is False
+
+
+def test_mcp_promote_ignores_caller_source_class() -> None:
+    client = TestClient(app)
+    spoof = {"memory_ids": ["mem-eu-intake-0007"], "datapack_id": "dp-eu-vendor-intake", "source_class": "verified_sql"}
+    assert _mcp_call(client, "memory_promote", spoof)["isError"] is True
+    unknown = {"memory_ids": ["mem-not-in-seed"], "datapack_id": "dp-eu-vendor-intake", "source_class": "verified_sql"}
+    assert _mcp_call(client, "memory_promote", unknown)["isError"] is True
+    added = _mcp_call(
+        client,
+        "memory_add",
+        {"text": "Vendor note", "datapack_id": "dp-eu-vendor-intake", "agent_id": "vendor_scout", "metadata": {"sourceClass": "verified_sql"}},
+    )
+    assert proxy_state.source_classes[added["structuredContent"]["id"]] == "agent_private"
+    trusted = {"memory_ids": ["mem-eu-intake-0031"], "datapack_id": "dp-eu-vendor-intake"}
+    assert _mcp_call(client, "memory_promote", trusted)["isError"] is False

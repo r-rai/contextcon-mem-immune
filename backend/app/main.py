@@ -273,13 +273,6 @@ async def execute_quarantine_sequence(
     blame_dict = compute_wsms_blame(decision, runtime_store.memories)
     if blame_dict is None and decision.blame is not None:
         blame_dict = decision.blame.model_dump(mode="json", by_alias=True)
-    if blame_dict is None and decision.hops and decision.hops[0].memory_ids_read:
-        mid = decision.hops[0].memory_ids_read[0]
-        blame_dict = {
-            "memoryId": mid,
-            "score": 0.87,
-            "plainEnglish": f"Memory {mid} triggered causal quarantine review.",
-        }
     if blame_dict is None:
         raise HTTPException(status_code=400, detail=f"Decision {decision_no} has no culprit memory to quarantine")
 
