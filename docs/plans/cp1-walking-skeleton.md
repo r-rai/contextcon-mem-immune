@@ -1,6 +1,6 @@
 # Work Order: CP1 Walking Skeleton, E5 Promote/Recall Ping & Contract Materialization
 
-- **Status:** `active`
+- **Status:** `done` (reviewed at `rc-1` on 2026-12-11; carry-over in `docs/plans/cp2-immune-loop.md` §7)
 - **Checkpoint:** CP1 (due Dec 12, 2026)
 - **Owner:** Antigravity (`/swarm`, `workspace: "share"`, 3 workers); Claude `reviewer` at `rc-1`
 - **Plan File:** `docs/plans/cp1-walking-skeleton.md`

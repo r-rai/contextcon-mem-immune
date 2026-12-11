@@ -219,9 +219,8 @@ class MekoClient:
     def get_decisions(self) -> tuple[list[DecisionTrace], bool, RunLabel]:
         """Return seeded decisions with current fallback/runLabel status."""
         seed = self.load_seed()
-        mode = self._effective_mode()
-        if mode == "replay":
-            self.fallback_used = True
+        # Decisions are always served from the seed in every mode, so never label them "Live".
+        self.fallback_used = True
         return seed.decisions, self.fallback_used, self.run_label
 
     def get_decision(self, decision_no: int) -> DecisionTrace | None:

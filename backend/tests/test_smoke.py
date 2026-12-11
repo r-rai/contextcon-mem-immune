@@ -136,6 +136,16 @@ def test_receipt_verify_all_seeded_decisions() -> None:
     assert missing.status_code == 404
 
 
+@pytest.mark.parametrize("mode", ["local", "cloud"])
+def test_seed_decisions_never_labeled_live(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    """rc-1 P0-1: seed data served in a live mode must still say Recorded Run."""
+    monkeypatch.setenv("MEKO_MODE", mode)
+    monkeypatch.setenv("MEKO_API_KEY", "unused-in-this-test")
+    body = TestClient(app).get("/api/decisions").json()
+    assert body["fallbackUsed"] is True
+    assert body["runLabel"] == "Recorded Run"
+
+
 def test_schema_validator_rejects_live_label_on_fallback() -> None:
     raw = json.loads((ROOT / "seed" / "demo-data.json").read_text(encoding="utf-8"))
     bad = dict(raw["decisions"][0])

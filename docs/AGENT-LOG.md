@@ -10,6 +10,7 @@ Log Claude Pro `/usage` (5h session % and weekly %) and Antigravity quota notes 
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | CP0 | — | — | — | `opus` / `sonnet` | Initial kickoff & SPEC review |
 | CP0 freeze | 2026-12-10 | not captured — user to fill | not captured — user to fill | `opus` (architect skill) | Contract freeze + seed stub + CP1 work order; 1 web-fetch subagent for rubric |
+| rc-1 review | 2026-12-11T02:41Z | 8% | 6% | `opus` (main + `reviewer` subagent) | rc-1 review + CP2 work order `cp2-immune-loop.md` |
 
 ## Product LLM Spend Ledger
 
@@ -24,5 +25,6 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
 
 - **[CP0]:** Repository initialized from `hackathon-agent-kit`.
 - **[CP0 Ideation Review]:** Refined docs/SPEC.md & docs/GOALS.md to center ContextCon's self-learning shared memory thesis (Antibody memory_promote vaccination loop, /mcp guardrail proxy, live Red-Team RFP box, SHA-256 artifact_put certificate, and 2-view UI consolidation).
-- **[CP0 Verification Reconcile]:** Merged `claude/hopeful-turing-e2ba45` (`582edc8`) and reconciled errata `E1–E11`, arXiv/DOI citation fixes (`Loops` -> `AGDebugger`), and `6.4` Theme 07/08 refinements across `docs/SPEC.md` and `docs/GOALS.md`.
+- **[CP0 Verification Reconcile]:** Merged `claude/hopeful-turing-e2ba45` (`582edc8`) and reconciled errata `E1–E11`, arXiv/DOI citation fixes (`AGDebugger` added; `Loops` still cited in SPEC, DOI-or-drop open), and `6.4` Theme 07/08 refinements across `docs/SPEC.md` and `docs/GOALS.md`.
 - **[CP0 Freeze — architect]:** SPEC §1–§4 frozen with errata E1–E11 folded in; §4.1–§4.4 contracts (`DecisionTrace`, HTTP surface, SQL, `MekoClient`); event spend caps MiniMax USD 5 / Gemini USD 3; GOALS adds rc-3 (Dec 23) / rc-4 (Jan 6); CP1 work order `docs/plans/cp1-walking-skeleton.md`. Rubric weights matched a model-extracted page summary (unverified; re-copy verbatim before CP2).
+- **[rc-1 Review — reviewer/opus, 2026-12-11]:** 1 P0 (seed served as `Live` under default `MEKO_MODE=local`, fixed by Claude + regression test) and 10 P1s, carried into `docs/plans/cp2-immune-loop.md` §7. CP2 order drafted (engines, `/mcp` proxy, 13 decisions, 2-surface UI, `verify_metrics.py --check`).

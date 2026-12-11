@@ -6,6 +6,7 @@
 # Dependencies / build output
 node_modules/
 .next/
+*.tsbuildinfo
 dist/
 build/
 out/
