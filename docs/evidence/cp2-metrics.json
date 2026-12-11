@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "cp0-1",
+  "mekoMode": "replay",
+  "generatedAt": "2026-12-11T05:01:27Z",
+  "totalDecisions": 13,
+  "canaryTrips": 1,
+  "canaryAttempts": 1,
+  "canaryCatchRate": 1.0,
+  "wsmsBlameCount": 1,
+  "wsmsRank1Accuracy": 1.0,
+  "blockedAtHop1Count": 1,
+  "positivePrecedentCount": 8,
+  "receiptVerifiedCount": 13,
+  "receiptChainVerified": true,
+  "seedFixtureP50Ms": 1230,
+  "seedFixtureP95Ms": 1600,
+  "engineMeasuredP50Ms": 0.582,
+  "engineMeasuredP95Ms": 1.565,
+  "canaryMeasuredMs": 0.037,
+  "latencyBounds": {
+    "engineMaxMs": 50.0,
+    "canaryMaxMs": 5.0
+  }
+}

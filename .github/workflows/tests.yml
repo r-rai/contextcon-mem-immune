@@ -20,3 +20,8 @@ jobs:
           MEKO_MODE: replay
           PYTHONPATH: backend:.
         run: pytest -q
+      - name: Verify metrics and receipt parity
+        env:
+          MEKO_MODE: replay
+          PYTHONPATH: backend:.
+        run: python3 scripts/app/verify_metrics.py --check

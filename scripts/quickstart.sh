@@ -1,7 +1,23 @@
 #!/usr/bin/env bash
 # Offline walking-skeleton quickstart: installs deps, starts backend (replay mode, no keys)
-# and frontend, verifies /api/health, /api/decisions, and :3000 HTTP 200, then cleans up.
+# and frontend, verifies /api/health, /api/decisions, and :3000 HTTP 200, then cleans up
+# (or stays running until Ctrl-C when --serve is passed).
 set -euo pipefail
+
+SERVE_MODE=0
+for arg in "$@"; do
+  case "$arg" in
+    --serve) SERVE_MODE=1 ;;
+    -h|--help)
+      echo "Usage: bash scripts/quickstart.sh [--serve]"
+      exit 0
+      ;;
+    *)
+      echo "ERROR: Unknown argument: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -25,10 +41,15 @@ FRONTEND_PID=""
 kill_tree() {
   local pid="$1"
   [ -n "$pid" ] || return 0
-  if command -v pkill >/dev/null 2>&1; then
-    pkill -TERM -P "$pid" 2>/dev/null || true
-  fi
-  kill -TERM "$pid" 2>/dev/null || true
+  # Backend and frontend are started via setsid so PGID == PID; signal the whole process group.
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  for _ in 1 2 3 4 5; do
+    if ! kill -0 -- "-$pid" 2>/dev/null && ! kill -0 "$pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.2
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
 }
 
@@ -82,15 +103,15 @@ if [ ! -d "$ROOT/frontend/.next" ]; then
 fi
 
 echo "==> [3/4] Starting backend (MEKO_MODE=replay, keys unset) and frontend..."
-(
-  cd "$ROOT/backend"
+setsid bash -c '
+  cd "$1"
   exec env -u MEKO_API_KEY -u MINIMAX_API_KEY -u GEMINI_API_KEY -u DATABASE_URL \
     MEKO_MODE=replay \
-    "$VENV_PY" -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-) >"$BACKEND_LOG" 2>&1 &
+    "$2" -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+' _ "$ROOT/backend" "$VENV_PY" >"$BACKEND_LOG" 2>&1 < /dev/null &
 BACKEND_PID=$!
 
-npm --prefix "$ROOT/frontend" run start -- -H 127.0.0.1 -p 3000 >"$FRONTEND_LOG" 2>&1 &
+setsid npm --prefix "$ROOT/frontend" run start -- -H 127.0.0.1 -p 3000 >"$FRONTEND_LOG" 2>&1 < /dev/null &
 FRONTEND_PID=$!
 
 wait_for_url() {
@@ -125,8 +146,9 @@ assert payload.get("fallbackUsed") is True, f"Expected top-level fallbackUsed=Tr
 assert payload.get("runLabel") == "Recorded Run", f"Expected top-level runLabel='Recorded Run', got {payload.get('runLabel')!r}"
 
 decisions = payload.get("decisions", [])
+assert len(decisions) >= 3, f"Expected at least 3 decisions, got {len(decisions)}"
 decision_nos = [d.get("decisionNo") for d in decisions]
-assert decision_nos == [1, 10, 13], f"Expected decisionNos [1, 10, 13], got {decision_nos!r}"
+assert {1, 10, 13}.issubset(set(decision_nos)), f"Expected {{1, 10, 13}} subset in {decision_nos!r}"
 
 for d in decisions:
     assert d.get("fallbackUsed") is True, f"Decision {d.get('decisionNo')} fallbackUsed != True"
@@ -142,3 +164,8 @@ if [ "$FRONTEND_STATUS" != "200" ]; then
 fi
 echo "Verified http://127.0.0.1:3000 returned HTTP 200."
 echo "==> Quickstart PASSED."
+
+if [ "$SERVE_MODE" = "1" ]; then
+  echo "==> Serving MEM-IMMUNE (--serve): frontend http://127.0.0.1:3000 | backend http://127.0.0.1:8000 (Ctrl-C to stop)"
+  wait "$FRONTEND_PID" "$BACKEND_PID"
+fi
