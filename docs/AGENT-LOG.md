@@ -17,7 +17,8 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
 
 | Timestamp | Provider / Model | Work Order / Stage | Requests / Tokens | Est. Cost (USD) | Cap Remaining |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| — | — | — | — | — | — |
+| 2026-12-10T18:02Z | MiniMax / `MiniMax-M4` | `cp1-walking-skeleton` Step 3 ping | 1 req / 206 in + 13 out | ~$0.0001 | ~$0.4999 (of $0.50 CP1 / $5.00 event) |
+| 2026-12-10T18:02Z | Gemini / `gemini-2.5-flash` | `cp1-walking-skeleton` Step 3 ping | 1 req / 0 tokens (HTTP 404 model deprecated; recommends `gemini-3.5-flash-lite`) | $0.0000 | $0.2500 (of $0.25 CP1 / $3.00 event) |
 
 ## Milestone & Review History
 

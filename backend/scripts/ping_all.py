@@ -97,27 +97,10 @@ def ping_database(database_url: str, schema_path: Path, timeout_s: float) -> dic
         }
 
 
-async def run_pings(output_path: Path) -> int:
+async def run_pings(output_path: Path, targets: set[str]) -> int:
     load_dotenv(ROOT / ".env", override=False)
     timeout_ms = int(os.getenv("EXTERNAL_TIMEOUT_MS", "10000"))
     database_url = os.getenv("DATABASE_URL", "").strip()
-
-    db_res = ping_database(database_url, DEFAULT_SCHEMA, timeout_s=timeout_ms / 1000.0)
-
-    llm = LLMClient(timeout_ms=timeout_ms)
-    mm_key_meta = describe_key_prefix(os.getenv("MINIMAX_API_KEY", "").strip())
-    mm_res = await llm.generate(
-        "Reply with exactly one word: PONG",
-        max_tokens=16,
-        temperature=0.0,
-        provider="minimax",
-    )
-    gem_res = await llm.generate(
-        "Reply with exactly one word: PONG",
-        max_tokens=16,
-        temperature=0.0,
-        provider="gemini",
-    )
 
     existing: dict[str, Any] = {}
     if output_path.is_file():
@@ -127,40 +110,60 @@ async def run_pings(output_path: Path) -> int:
             existing = {}
 
     existing["generatedAt"] = datetime.now(timezone.utc).isoformat()
-    existing["db"] = db_res
-    existing["minimax"] = {
-        "ok": mm_res["ok"],
-        "latencyMs": mm_res["latencyMs"],
-        "model": mm_res["model"],
-        "usage": mm_res["usage"],
-        "keyPrefix": mm_key_meta["prefix"],
-        "keyLength": mm_key_meta["length"],
-        "error": mm_res["error"],
-    }
-    existing["gemini"] = {
-        "ok": gem_res["ok"],
-        "latencyMs": gem_res["latencyMs"],
-        "model": gem_res["model"],
-        "usage": gem_res["usage"],
-        "error": gem_res["error"],
-    }
+
+    if "db" in targets:
+        db_res = ping_database(database_url, DEFAULT_SCHEMA, timeout_s=timeout_ms / 1000.0)
+        existing["db"] = db_res
+        print(
+            f"[db] ok={db_res['ok']} schemaApplied={db_res['schemaApplied']} "
+            f"tables={len(db_res['tables'])} latencyMs={db_res['latencyMs']}"
+        )
+
+    llm = LLMClient(timeout_ms=timeout_ms)
+    if "minimax" in targets:
+        mm_key_meta = describe_key_prefix(os.getenv("MINIMAX_API_KEY", "").strip())
+        mm_res = await llm.generate(
+            "Reply with exactly one word: PONG",
+            max_tokens=16,
+            temperature=0.0,
+            provider="minimax",
+        )
+        existing["minimax"] = {
+            "ok": mm_res["ok"],
+            "latencyMs": mm_res["latencyMs"],
+            "model": mm_res["model"],
+            "usage": mm_res["usage"],
+            "keyPrefix": mm_key_meta["prefix"],
+            "keyLength": mm_key_meta["length"],
+            "error": mm_res["error"],
+        }
+        print(
+            f"[minimax] ok={mm_res['ok']} model={mm_res['model']} "
+            f"keyPrefix={mm_key_meta['prefix']!r} keyLength={mm_key_meta['length']} "
+            f"usage={mm_res['usage']} latencyMs={mm_res['latencyMs']}"
+        )
+
+    if "gemini" in targets:
+        gem_res = await llm.generate(
+            "Reply with exactly one word: PONG",
+            max_tokens=16,
+            temperature=0.0,
+            provider="gemini",
+        )
+        existing["gemini"] = {
+            "ok": gem_res["ok"],
+            "latencyMs": gem_res["latencyMs"],
+            "model": gem_res["model"],
+            "usage": gem_res["usage"],
+            "error": gem_res["error"],
+        }
+        print(
+            f"[gemini] ok={gem_res['ok']} model={gem_res['model']} "
+            f"usage={gem_res['usage']} latencyMs={gem_res['latencyMs']}"
+        )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
-
-    print(
-        f"[db] ok={db_res['ok']} schemaApplied={db_res['schemaApplied']} "
-        f"tables={len(db_res['tables'])} latencyMs={db_res['latencyMs']}"
-    )
-    print(
-        f"[minimax] ok={mm_res['ok']} model={mm_res['model']} "
-        f"keyPrefix={mm_key_meta['prefix']!r} keyLength={mm_key_meta['length']} "
-        f"usage={mm_res['usage']} latencyMs={mm_res['latencyMs']}"
-    )
-    print(
-        f"[gemini] ok={gem_res['ok']} model={gem_res['model']} "
-        f"usage={gem_res['usage']} latencyMs={gem_res['latencyMs']}"
-    )
     print(f"Wrote {output_path}")
     return 0
 
@@ -168,9 +171,16 @@ async def run_pings(output_path: Path) -> int:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run CP1 DB + MiniMax + Gemini pings.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Output JSON path.")
+    parser.add_argument(
+        "--only",
+        action="append",
+        choices=["db", "minimax", "gemini"],
+        help="Run only selected ping target(s); defaults to all.",
+    )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
-    raise SystemExit(asyncio.run(run_pings(args.output)))
+    selected = set(args.only) if args.only else {"db", "minimax", "gemini"}
+    raise SystemExit(asyncio.run(run_pings(args.output, selected)))

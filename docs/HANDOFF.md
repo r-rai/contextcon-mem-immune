@@ -7,7 +7,7 @@ Keep this file under 60 lines (gate warns above 80 lines; never delete the requi
 - **Last Gate (`bash scripts/verify.sh`):** `VERIFY_FAST=1` PASS at CP0 freeze · **Tag:** none
 - **Active Work Order (`docs/plans/`):** `docs/plans/cp1-walking-skeleton.md` (step 0 done; steps 1–5 next via `/swarm`)
 - **Live / Demo Target:** must-have = offline `scripts/quickstart.sh` (`MEKO_MODE=replay`) + repo + <5 min video; hosted URL nice-to-have from CP2 (E1)
-- **Sponsor / Model API Ping:** Meko Cloud PASS (`memory_get_all(promoted=true)` found=true; `memory_search`/`context_search` found=false) · Meko Local PASS (`context_search` & `memory_get_all(promoted=true)` found=true; `memory_search` found=false) · DB/MiniMax/Gemini pending Step 3
+- **Sponsor / Model API Ping:** Meko Cloud PASS (`memory_get_all(promoted=true)` found=true; `memory_search`/`context_search` found=false) · Meko Local PASS (`context_search`/`memory_get_all(promoted=true)` found=true; `memory_search` found=false) · DB PASS (local Docker `postgres:16-alpine` `SELECT 1` + 7 tables, 163ms) · MiniMax PASS (`MiniMax-M4`, 1967ms) · Gemini FAIL (HTTP 404 deprecated `gemini-2.5-flash`, allowed at CP1)
 
 ## Active 3-Worker Swarm Locks (Prefer Antigravity `/swarm` with `workspace: "share"`)
 - **Worker 1 (`backend/`, `api/`, `lib/`, `server/`, `app/api/`, backend + root manifests, `.env.example`):** [Idle]
@@ -15,7 +15,7 @@ Keep this file under 60 lines (gate warns above 80 lines; never delete the requi
 - **Worker 3 (`seed/`, `tests/`, `scripts/app/`, `scripts/quickstart.sh`, non-gate workflows, `docs/assets/`, `docs/evidence/`, `README.md`):** [Idle]
 
 ## Requests (Cross-Lock Edits — Owner Applies & Deletes Line)
-- None. Format: `[from Worker N] -> [Owner]: add env var / route field / README attribution ...`
+- [from Worker 1] -> [Claude/Harness]: confirm/add MiniMax API key secret regex in `scripts/secret-patterns.txt` (observed prefix `sk-cp-`, total length 125; never the key) and run `bash scripts/test-gate.sh`.
 
 ## Recent Decisions & Changed Files
 - [CP0] Bootstrapped `/home/ravi/hackathons/contextcon-mem-immune` (`multiday` · `web-live-url`), committed clean harness, and added `mko_tkn_` + `yugabyte.cloud` secret patterns in `scripts/secret-patterns.txt`.

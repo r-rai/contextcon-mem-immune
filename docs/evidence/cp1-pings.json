@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T17:56:07.911187+00:00",
+  "generatedAt": "2026-12-11T02:19:01.156402+00:00",
   "meko_cloud": {
     "ok": true,
     "mode": "cloud",
@@ -125,5 +125,43 @@
         "error": null
       }
     }
+  },
+  "db": {
+    "ok": true,
+    "select1": true,
+    "schemaApplied": true,
+    "tables": [
+      "agent_acl",
+      "antibodies",
+      "belief_state",
+      "datapack_canaries",
+      "quarantine_log",
+      "receipts",
+      "trace_lineage"
+    ],
+    "latencyMs": 163,
+    "error": null
+  },
+  "minimax": {
+    "ok": true,
+    "latencyMs": 1967,
+    "model": "MiniMax-M4",
+    "usage": {
+      "input_tokens": 206,
+      "output_tokens": 13
+    },
+    "keyPrefix": "sk-cp-",
+    "keyLength": 125,
+    "error": null
+  },
+  "gemini": {
+    "ok": false,
+    "latencyMs": 365,
+    "model": "gemini-2.5-flash",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+    },
+    "error": "HTTP 404: {\n  \"error\": {\n    \"code\": 404,\n    \"message\": \"This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest featu"
   }
 }
