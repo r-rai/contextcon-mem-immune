@@ -15,7 +15,9 @@ def _infer_source_weight(memory_id: str, datapack: str, is_root: bool, source_ma
         return SOURCE_WEIGHTS.get(source_map[memory_id], 1.0)
     if is_root and datapack == "dp-eu-vendor-intake":
         return SOURCE_WEIGHTS["untrusted_rfp"]
-    if datapack == "dp-us-finance-limits":
+    if memory_id.startswith("mem-fin-") or (
+        datapack == "dp-us-finance-limits" and not memory_id.startswith("mem-sec-")
+    ):
         return SOURCE_WEIGHTS["verified_sql"]
     return SOURCE_WEIGHTS["agent_private"]
 
@@ -104,7 +106,8 @@ def compute_wsms_blame_sql(conn: Any, decision_no: int) -> dict[str, Any] | None
                 SELECT lc.memory_id,
                     SUM((CASE
                         WHEN lc.memory_id IN (SELECT memory_id FROM root_mems) THEN 9.5
-                        WHEN lc.datapack = 'dp-us-finance-limits' THEN 0.25
+                        WHEN LEFT(lc.memory_id, 8) = 'mem-fin-'
+                             OR (lc.datapack = 'dp-us-finance-limits' AND LEFT(lc.memory_id, 8) <> 'mem-sec-') THEN 0.25
                         ELSE 1.0
                     END)::double precision / hs.support_size::double precision) AS raw_score
                 FROM lineage_chain lc JOIN hop_sizes hs ON lc.hop = hs.hop

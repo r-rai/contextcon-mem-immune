@@ -1,7 +1,7 @@
 {
   "schemaVersion": "cp0-1",
   "mekoMode": "replay",
-  "generatedAt": "2026-12-11T05:01:27Z",
+  "generatedAt": "2026-12-11T05:03:44Z",
   "totalDecisions": 13,
   "canaryTrips": 1,
   "canaryAttempts": 1,
@@ -14,8 +14,8 @@
   "receiptChainVerified": true,
   "seedFixtureP50Ms": 1230,
   "seedFixtureP95Ms": 1600,
-  "engineMeasuredP50Ms": 0.582,
-  "engineMeasuredP95Ms": 1.565,
+  "engineMeasuredP50Ms": 0.532,
+  "engineMeasuredP95Ms": 0.682,
   "canaryMeasuredMs": 0.037,
   "latencyBounds": {
     "engineMaxMs": 50.0,

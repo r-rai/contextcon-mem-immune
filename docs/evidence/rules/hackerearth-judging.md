@@ -1,8 +1,8 @@
 # ContextCon: Remember Everything — Verbatim Judging Criteria & Theme 07 Digest
 
 - **Primary URL Captured:** `https://www.hackerearth.com/lp/challenges/contextcon`
-- **Capture Date:** `2026-12-11` (`last-modified: Thu, 10 Dec 2026 18:32:57 GMT`, HTTP 200 via `curl`)
-- **Note on Community Portal:** `https://www.hackerearth.com/community/challenges/hackathon/contextcon-remember-everything/` is a client-side JS React shell (`curl` returns only section headings without body text). In Step 4, run a `browser` check on the logged-in HackerEarth community Judging Criteria / Submission Guide tab to confirm whether any additional text or tie-breaker rules appear there.
+- **Community Portal URL Captured (`browser` subagent, `BROWSER_HOST_FACTS` verified):** `https://www.hackerearth.com/community/challenges/hackathon/contextcon-remember-everything/`
+- **Capture Date:** `2026-12-11` (`last-modified: Thu, 10 Dec 2026 18:32:57 GMT`, HTTP 200)
 
 ## Judging criteria (verbatim from `hackerearth.com/lp/challenges/contextcon`)
 
@@ -55,3 +55,20 @@
 > 1. **Recorded demo** — A link to a video walkthrough of your project, under 5 minutes.
 > 2. **GitHub repository** — Public or open-source code with setup instructions.
 > 3. **Documentation (optional)** — Architecture, how you use Meko, and any token or relevance metrics you measured.
+
+## Community Portal Submission Guide & F.A.Q.s (verbatim from `hackerearth.com/community/challenges/hackathon/contextcon-remember-everything/`, captured 2026-12-11)
+
+- **Judging Criteria (same 5 weights as above, plus top summary line):** `Depth of memory, knowledge, datapacks and the self-learning loop in your build.`
+- **Submission Guide (`How to submit your project`):**
+  > Click the **Submit Now** button on the HackerEarth hackathon page and select the theme under which you are making your submission.
+  > 1. **Video URL – Recorded Demo:** Add the URL of your project demo video. The video should be under 5 minutes and provide a walkthrough of your project.
+  > 2. **Presentation:** Upload your project presentation explaining your solution, approach, and implementation.
+  > 3. **Demo Link:** Add a link to your working prototype or live demo.
+  > 4. **Repository URL – Source Code:** Provide the URL of your GitHub repository containing the source code. The repository should be public or open-source and include clear instructions on how to set up and run your project.
+  > 5. **Documentation (Optional):** Include details about your architecture, how you use Meko, and any token or relevance metrics you measured.
+  > 6. **Publish Your Submission:** Once you have filled in all the required fields, click **Publish Now** to publish and submit your project.
+- **Dates, Eligibility & Submission Checklist (F.A.Q.s & Discussion):**
+  - `Hackathon · Nov 7, 2026 – Jan 17, 2027 · 7:00 PM – 11:00 PM Asia/Kolkata` · `Online · Team size: 1 - 4`
+  - `Every project uses Meko as its context layer.` / `Yes. Your project should use Meko as its context layer. You can pair it with your preferred AI models and development tools.`
+  - `There is no restrictions on programming language` (Discussion admin `anushree.hn`)
+  - Submission checklist (F.A.Q. 11): recorded demo video (<5m), project presentation, working demo link, repository URL, setup/run instructions, optional architecture/Meko/metrics docs.

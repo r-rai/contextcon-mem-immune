@@ -108,12 +108,18 @@ Cut in this order:
 
 ## 6. Report-Back Block
 - **Commits made:**
-- **Gate (`bash scripts/verify.sh`) result:**
-- **`verify_metrics.py --check` result + headline numbers from `cp2-metrics.json`:**
-- **YugabyteDB version + SQL/Python parity result:**
-- **Items done / deferred:**
-- **Out-of-lock files touched:**
-- **Checkpoint `/usage` snapshot:**
+  - `4a9d6d8` (W1 Step 1a: engine interfaces, `schemas.py` P1-1/§4.2 models, stub POST routes + `/mcp`, SSE `exclude_none=True`)
+  - `35c7e90` (W1 Step 0 + Step 1: YugabyteDB/MiniMax-M4/gemini-3.8-flash pings, cross-user E5 ping, 4 zero-LLM engines, real §4.2 routes, `/mcp` proxy, live YB parity test)
+  - `5c3ad3d` (W2 Step 3: `OutbreakCanvas.tsx` 201 LOC, `AuditReceiptDrawer.tsx` 239 LOC, `RedTeamBar.tsx` 117 LOC, `api.ts` 10s `AbortController` + SSE, `next.config.ts` `BACKEND_URL`)
+  - `fe23d78` (W1 Step 1 follow-up: dynamic `test_smoke.py` decision lookup/count `>=3`)
+  - `cea606b` (W3 Step 2: 13-decision seed + 24 memories, `verify_metrics.py --write/--check`, `test_contracts.py` P1-1, `test_engines_e2e.py`, `quickstart.sh` `setsid` + `--serve`, `.github/workflows/tests.yml`, `README.md`)
+  - Step 4 integration commit on `main` (WSMS SQL/Python `mem-sec-`/`mem-fin-` parity fix, community `Submission Guide` in `hackerearth-judging.md`, `cp2-1440x900.png` & `cp2-390x844.png`, docs)
+- **Gate (`bash scripts/verify.sh`) result:** `==> VERIFY PASSED` (secret scan, placeholder scan, Next.js `tsc` + production build, `pytest -q` `34 passed, 1 skipped` offline; `scripts/quickstart.sh` PASS with `PORTS_CLEAN` on `:3000`/`:8000`).
+- **`verify_metrics.py --check` result + headline numbers from `cp2-metrics.json`:** `verify_metrics --check PASSED: 13 decisions, 13/13 receipts verified, canary=0.035ms (<5.0ms), engine p50=0.548ms / p95=0.678ms (<50.0ms)`. `cp2-metrics.json`: `totalDecisions=13`, `canaryTrips=1`, `canaryAttempts=1`, `canaryCatchRate=1.0`, `wsmsBlameCount=1`, `wsmsRank1Accuracy=1.0`, `blockedAtHop1Count=1`, `positivePrecedentCount=8`, `receiptVerifiedCount=13`, `receiptChainVerified=true`.
+- **YugabyteDB version + SQL/Python parity result:** `engine: "yugabytedb"`, `PostgreSQL 15.12-YB-2026.1.3.2-b0 on x86_64-pc-linux-gnu` (`127.0.0.1:5434`, 7 tables, `forUpdateOk: true`, `withRecursiveOk: true`); `backend/tests/test_engines.py::test_yugabytedb_sql_python_parity` **1 passed** (`SELECT ... FOR UPDATE` and `WITH RECURSIVE` agree with Python engines to `< 1e-9` at `0.870229007634`).
+- **Items done / deferred:** All Steps 0, 1a, 1, 2, 3, 4 and §7 carry-over P1-1..P1-10 + P2 complete. Browser E2E click path (`Demo Mode` -> `#10` Quarantine -> Replay -> Mint Antibody -> Approve & Promote -> Verify Zero Tampering -> `Fire #13`) passed with 0 console errors, 0 failed 4xx/5xx requests, and 0 mobile overflow (`375px <= 390px`); note Antigravity `browser_sandbox` downscales screenshots to max 1024px (`1024x640` for `1440x900` viewport, `474x1024` for `390x844` viewport). Deferred to rc-3: Tier B 10-vs-10 token-savings benchmark (`§6.4 #4`), hosted deployment URL, and demo video recording.
+- **Out-of-lock files touched:** `docs/evidence/cp2-pings.json` and `docs/evidence/cp2-e5-crossuser.json` (W1, explicit CP2 work-order exception); `backend/app/wsms_blame.py` (Step 4 `[Any, after merge]` SQL/Python parity fix); `docs/assets/cp2-1440x900.png` and `docs/assets/cp2-390x844.png` (Step 4 coordinator copy from `browser_sandbox`); `docs/HANDOFF.md`, `docs/AGENT-LOG.md`, `docs/plans/cp2-immune-loop.md` (Step 4 doc sync).
+- **Checkpoint `/usage` snapshot:** Coordinator `Gemini 4 Neon` + 3 `Hydrogen` swarm workers + `Flash` browser subagent; product LLM spend in CP2: MiniMax `MiniMax-M4` 206 in / 16 out (~$0.0001 of $1.00 cap), Gemini `gemini-3.8-flash` 9 in / 0 out (~$0.00001 of $0.25 cap), core engines 0 LLM tokens ($0.00).
 
 ## 7. rc-1 Review Carry-Over (Claude `reviewer`, 2026-12-11)
 **Verdict:** All CP1 gates are met as written. The only P0 is **fixed on `claude/hopeful-turing-e2ba45`**, so the result is APPROVE WITH P1s. Fix the P1s in the steps named below; Step 0 gets the ones without a step.

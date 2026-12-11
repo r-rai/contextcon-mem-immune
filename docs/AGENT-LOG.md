@@ -11,6 +11,7 @@ Log Claude Pro `/usage` (5h session % and weekly %) and Antigravity quota notes 
 | CP0 | — | — | — | `opus` / `sonnet` | Initial kickoff & SPEC review |
 | CP0 freeze | 2026-12-10 | not captured — user to fill | not captured — user to fill | `opus` (architect skill) | Contract freeze + seed stub + CP1 work order; 1 web-fetch subagent for rubric |
 | rc-1 review | 2026-12-11T02:41Z | 8% | 6% | `opus` (main + `reviewer` subagent) | rc-1 review + CP2 work order `cp2-immune-loop.md` |
+| CP2 (`rc-2`) | 2026-12-11T05:10Z | — (Antigravity turn) | — (Antigravity turn) | Gemini 4 Neon (coordinator) + 3x Hydrogen (`/swarm`) + Flash (`browser`) | Merged `rc-1b` (`670e823`), executed Step 0–4 CP2 build (`verify.sh` + live YB parity + E2E screenshots) |
 
 ## Product LLM Spend Ledger
 
@@ -20,6 +21,9 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-10T18:02Z | MiniMax / `MiniMax-M4` | `cp1-walking-skeleton` Step 3 ping | 1 req / 206 in + 13 out | ~$0.0001 | ~$0.4999 (of $0.50 CP1 / $5.00 event) |
 | 2026-12-10T18:02Z | Gemini / `gemini-2.5-flash` | `cp1-walking-skeleton` Step 3 ping | 1 req / 0 tokens (HTTP 404 model deprecated; recommends `gemini-3.5-flash-lite`) | $0.0000 | $0.2500 (of $0.25 CP1 / $3.00 event) |
+| 2026-12-11T04:55Z | MiniMax / `MiniMax-M4` | `cp2-immune-loop` Step 0 ping | 1 req / 206 in + 16 out | ~$0.0001 | ~$0.9999 (of $1.00 CP2 / $5.00 event) |
+| 2026-12-11T04:55Z | Gemini / `gemini-3.8-flash` | `cp2-immune-loop` Step 0 ping | 1 req / 9 in + 0 out (HTTP 200) | ~$0.00001 | ~$0.24999 (of $0.25 CP2 / $3.00 event) |
+| 2026-12-11T05:00Z | Zero-LLM Engines & `/mcp` | `cp2-immune-loop` Step 1–4 | 0 LLM tokens | $0.0000 | Unchanged |
 
 ## Milestone & Review History
 
@@ -28,3 +32,4 @@ Track all product/pipeline LLM calls against the cap approved in `docs/SPEC.md` 
 - **[CP0 Verification Reconcile]:** Merged `claude/hopeful-turing-e2ba45` (`582edc8`) and reconciled errata `E1–E11`, arXiv/DOI citation fixes (`AGDebugger` added; `Loops` still cited in SPEC, DOI-or-drop open), and `6.4` Theme 07/08 refinements across `docs/SPEC.md` and `docs/GOALS.md`.
 - **[CP0 Freeze — architect]:** SPEC §1–§4 frozen with errata E1–E11 folded in; §4.1–§4.4 contracts (`DecisionTrace`, HTTP surface, SQL, `MekoClient`); event spend caps MiniMax USD 5 / Gemini USD 3; GOALS adds rc-3 (Dec 23) / rc-4 (Jan 6); CP1 work order `docs/plans/cp1-walking-skeleton.md`. Rubric weights matched a model-extracted page summary (unverified; re-copy verbatim before CP2).
 - **[rc-1 Review — reviewer/opus, 2026-12-11]:** 1 P0 (seed served as `Live` under default `MEKO_MODE=local`, fixed by Claude + regression test) and 10 P1s, carried into `docs/plans/cp2-immune-loop.md` §7. CP2 order drafted (engines, `/mcp` proxy, 13 decisions, 2-surface UI, `verify_metrics.py --check`).
+- **[CP2 Build — Antigravity `/swarm`, 2026-12-11]:** Merged `rc-1b` (`670e823`). Step 0 pings all PASS (`yugabytedb` `15.12-YB-2026.1.3.2-b0`, `MiniMax-M4`, `gemini-3.8-flash`, Meko Cloud `distinct_cloud_users` E5 `memory_get_all_promoted found=true`). Implemented 4 zero-LLM engines + `/mcp` proxy, 13-decision seed + `verify_metrics.py --write/--check`, live YB SQL/Python parity (`<1e-9`), and 2-surface UI (`OutbreakCanvas`, `AuditReceiptDrawer`, `RedTeamBar`). Captured HackerEarth community Judging Criteria & Submission Guide verbatim (`docs/evidence/rules/hackerearth-judging.md`). Ready for Claude `reviewer` + `judge-auditor` at `rc-2`.
