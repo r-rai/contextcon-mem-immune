@@ -3,7 +3,7 @@
 Shared VPS notes:
 - Existing `caddy` container owns ports `80`/`443` on the external Docker network `apps` and serves `forgebench.ravirai.in` (must remain untouched and up).
 - Do **not** publish host ports or add another Caddy container in `deploy/docker-compose.yml`.
-- Known limits (see `docs/DISCLOSURES.md` §10): YSQL password auth is not enforced by `yugabyted` (the DB is protected by the private network only); sessions are in-memory, so run one uvicorn worker; Meko writes are capped by `MEKO_WRITE_BUDGET_PER_HOUR`. Set real `ANTIBODY_HMAC_KEY` / `CANARY_HMAC_KEY` values; blank keys fall back to the public demo keys.
+- Known limits (see `docs/DISCLOSURES.md` §10): YSQL password auth is not enforced by `yugabyted` (the DB is protected by the private network only); sessions are in-memory, so run one uvicorn worker; Meko writes are capped by `MEKO_WRITE_BUDGET_PER_HOUR`. `ANTIBODY_HMAC_KEY` / `CANARY_HMAC_KEY` are left blank on the hosted demo so it signs with the same public demo keys the seed and tests use (disclosed; synthetic data only).
 - Edit the Caddyfile only by appending or `cat >` (it is a single-file bind mount; `sed -i` swaps the inode and Caddy would keep reading the old file).
 
 ## 1. Clone & Configure (`~/apps/mem-immune`)
