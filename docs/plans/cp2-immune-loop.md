@@ -1,6 +1,6 @@
 # Work Order: CP2 Immune Loop — 4 Engines, `/mcp` Proxy, 13 Decisions, 2-Surface UI
 
-- **Status:** `active`
+- **Status:** `superseded-by docs/plans/rc3-meko-core.md` (built and reviewed at `rc-2`; §8 carry-over folded into the rc-3 order)
 - **Checkpoint:** CP2 (target `rc-2` by Dec 16, 2026; `judge-auditor` runs on `rc-2`)
 - **Owner:** Antigravity (`/swarm`, `workspace: "share"`, 3 workers); Claude `reviewer` + `judge-auditor` at `rc-2`
 - **Plan File:** `docs/plans/cp2-immune-loop.md`

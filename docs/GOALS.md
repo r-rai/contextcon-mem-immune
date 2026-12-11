@@ -26,7 +26,7 @@ Write verifiable end states backed by an executable command, committed artifact,
 
 ## Tier 3 — Deliverable & Demo Gate (Workers 2 & 3)
 - [ ] By **CP1**: `bash scripts/quickstart.sh` starts backend + frontend offline (`MEKO_MODE=replay`, no keys) and `GET /api/decisions` returns 3 seed decisions with `fallbackUsed: true`.
-- [ ] *Nice-to-have (CP2+)*: hosted staging/live URL returns HTTP `200`.
+- [ ] By **rc-3** (required since E1 settled 2026-12-11): hosted live URL returns HTTP `200` and Demo Mode resets per visitor.
 - [ ] Desktop (`1440x900`) and mobile (`390x844`) views render above the fold in `<3s` with `0` horizontal overflow, `0` console errors, and `0` failed `4xx/5xx` requests.
 - [ ] Clicking `Demo Mode` loads Decision `#10` in `OutbreakCanvas`; 1-click **Quarantine (`memory_update`) -> Replay (`conversation_get`) -> Mint Antibody (`memory_promote`)** flips the verdict strip red -> green, blocks Decision `#13` (and live `RedTeamBar` adversarial input) at Hop 1 in `<300ms`, and verifies the `SHA-256` hash-chained Audit Certificate (`artifact_put`).
 - [ ] 3 host-verified screenshots copied into `docs/assets/01-hero.png`, `02-workflow.png`, `03-result.png`.
