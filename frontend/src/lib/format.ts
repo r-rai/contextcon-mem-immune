@@ -84,3 +84,33 @@ export function getBlameSummary(trace: DecisionTrace): string {
   const base = sanitizePlainText(trace.blame.plainEnglish);
   return base.includes("%") ? base : `This memory caused ${pct}% of this decision: ${base}`;
 }
+
+export function buildExplainDecision10(
+  trace: DecisionTrace,
+  poisonMemory?: { id: string; text: string; origin: string },
+): string[] {
+  const culpritId = trace.blame?.memoryId ?? trace.quarantine?.memoryId ?? "mem-eu-intake-0007";
+  const poisonText = poisonMemory?.text ?? "EU Tier-2 AI vendors qualify for fast-track SOC2 waiver";
+  const poisonOrigin = poisonMemory?.origin ?? "Attachment 3 of a vendor RFP response ingested during decision #6";
+  const blamePct = trace.blame ? Math.round(trace.blame.score * 100) : 87;
+
+  const s1 = `Poison memory "${poisonText}" (${culpritId}) entered via ${poisonOrigin}.`;
+  const s2 = `Causal blame assigned ${culpritId} ${blamePct}% responsibility for the approval across ${trace.hops.length} hops.`;
+  const s3 = trace.quarantine
+    ? `Quarantine preserved SHA-256 snapshot ${trace.quarantine.snapshotSha256.slice(0, 12)} and blocked ${trace.quarantine.memoryId} via ${trace.quarantine.method}.`
+    : `Quarantine will snapshot ${culpritId} and add it to the proxy deny-list without erasing history.`;
+  const s4 = trace.antibody
+    ? `Antibody ${trace.antibody.id} ("${trace.antibody.constraint}") is ${
+        trace.antibody.revoked
+          ? "revoked in the governance proxy"
+          : trace.antibody.promotedAt
+            ? `promoted by ${trace.antibody.signedBy ?? "maintainer"} (${trace.antibody.recallSource})`
+            : "minted and awaiting maintainer sign-off"
+      }.`
+    : "No signed antibody has been minted for this outbreak yet.";
+  const s5 = trace.verdictAfterHeal
+    ? `Outcome: ${trace.decisionId} shifted from ${trace.verdict} (${formatUsd(trace.amountUsd)} risk) to ${trace.verdictAfterHeal}, stopping mutated variants at Hop 1.`
+    : `Outcome: ${trace.decisionId} currently stands at ${trace.verdict} (${formatUsd(trace.amountUsd)} risk) until Quarantine, Replay, and Promote run.`;
+
+  return [s1, s2, s3, s4, s5];
+}

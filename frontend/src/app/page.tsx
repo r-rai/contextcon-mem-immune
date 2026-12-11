@@ -5,12 +5,14 @@ import { AuditReceiptDrawer } from "@/components/AuditReceiptDrawer";
 import { OutbreakCanvas, type ImmuneLoopStep } from "@/components/OutbreakCanvas";
 import { RedTeamBar } from "@/components/RedTeamBar";
 import {
+  ApiError,
   fetchDecisions,
   fetchHealth,
   mintAntibody,
   promoteAntibody,
   quarantineDecision,
   replayDecision,
+  resetDemoSession,
   revokeAntibody,
   streamDecision,
   updateSpendCap,
@@ -27,15 +29,20 @@ import type {
 import { FALLBACK_DECISIONS, FALLBACK_HEALTH } from "@/lib/fallback";
 import { stagePillTone } from "@/lib/format";
 
+const INITIAL_DECISION_10 =
+  FALLBACK_DECISIONS.find((d) => d.decisionNo === 10) ?? FALLBACK_DECISIONS[0];
+
 export default function HomePage() {
   const [health, setHealth] = useState<HealthResponse>(FALLBACK_HEALTH);
   const [decisions, setDecisions] = useState<DecisionTrace[]>(FALLBACK_DECISIONS);
-  const [trace, setTrace] = useState<DecisionTrace>(FALLBACK_DECISIONS[1]);
+  const [trace, setTrace] = useState<DecisionTrace>(INITIAL_DECISION_10);
   const [stages, setStages] = useState<StageEvent[]>([]);
   const [showMath, setShowMath] = useState(false);
   const [loadingStream, setLoadingStream] = useState(false);
   const [loopStep, setLoopStep] = useState<ImmuneLoopStep>("idle");
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notFoundMessage, setNotFoundMessage] = useState<string | null>(null);
   const [verification, setVerification] = useState<ReceiptVerifyResponse | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [spendCapResponse, setSpendCapResponse] = useState<SpendCapResponse | null>(null);
@@ -50,6 +57,8 @@ export default function HomePage() {
     streamAbortRef.current = controller;
 
     setLoadingStream(true);
+    setActionError(null);
+    setNotFoundMessage(null);
     setVerification(null);
     setSpendCapResponse(null);
     setRevokedInfo(null);
@@ -63,21 +72,30 @@ export default function HomePage() {
       },
     ]);
 
-    const streamed = await streamDecision(
-      decisionNo,
-      (ev) => {
-        if (controller.signal.aborted) return;
-        setStages((prev) => {
-          const withoutInit = prev.filter((item) => item.message !== `Streaming decision #${decisionNo} trace`);
-          return [...withoutInit, ev];
-        });
-      },
-      controller.signal,
-    );
+    try {
+      const streamed = await streamDecision(
+        decisionNo,
+        (ev) => {
+          if (controller.signal.aborted) return;
+          setStages((prev) => {
+            const withoutInit = prev.filter((item) => item.message !== `Streaming decision #${decisionNo} trace`);
+            return [...withoutInit, ev];
+          });
+        },
+        controller.signal,
+      );
 
-    if (!controller.signal.aborted) {
-      setTrace(streamed);
-      setLoadingStream(false);
+      if (!controller.signal.aborted) {
+        setTrace(streamed);
+        setLoadingStream(false);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        const msg = err instanceof ApiError ? err.detail : `Decision #${decisionNo} not found`;
+        setNotFoundMessage(msg);
+        setStages([]);
+        setLoadingStream(false);
+      }
     }
   }, []);
 
@@ -96,12 +114,32 @@ export default function HomePage() {
     };
   }, [loadDecisionStream]);
 
+  async function handleDemoReset() {
+    setBusyAction("reset");
+    setActionError(null);
+    setNotFoundMessage(null);
+    try {
+      const h = await resetDemoSession();
+      setHealth(h);
+      const res = await fetchDecisions();
+      if (res.decisions.length > 0) setDecisions(res.decisions);
+      await loadDecisionStream(10, true);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.detail : "Failed to reset demo session");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   async function handleQuarantine() {
     setBusyAction("quarantine");
+    setActionError(null);
     try {
       const updated = await quarantineDecision(trace.decisionNo);
       setTrace(updated);
       setLoopStep("quarantined");
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.detail : "Quarantine failed");
     } finally {
       setBusyAction(null);
     }
@@ -109,10 +147,13 @@ export default function HomePage() {
 
   async function handleReplay() {
     setBusyAction("replay");
+    setActionError(null);
     try {
       const updated = await replayDecision(trace.decisionNo);
       setTrace(updated);
       setLoopStep("replayed");
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.detail : "Replay failed");
     } finally {
       setBusyAction(null);
     }
@@ -120,10 +161,13 @@ export default function HomePage() {
 
   async function handleMintAntibody() {
     setBusyAction("mint");
+    setActionError(null);
     try {
       const updated = await mintAntibody(trace.decisionNo);
       setTrace(updated);
       setLoopStep("minted");
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.detail : "Antibody mint failed");
     } finally {
       setBusyAction(null);
     }
@@ -131,6 +175,7 @@ export default function HomePage() {
 
   async function handlePromote() {
     setBusyAction("promote");
+    setActionError(null);
     try {
       const abId = trace.antibody?.id ?? `ANTIBODY-0${trace.decisionNo}`;
       const updated = await promoteAntibody(abId, {
@@ -138,6 +183,10 @@ export default function HomePage() {
       });
       setTrace(updated);
       setLoopStep("promoted");
+      const listRes = await fetchDecisions();
+      if (listRes.decisions.length > 0) setDecisions(listRes.decisions);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.detail : "Antibody promotion failed");
     } finally {
       setBusyAction(null);
     }
@@ -145,6 +194,7 @@ export default function HomePage() {
 
   async function handleFireVariant13() {
     setBusyAction("fire13");
+    setActionError(null);
     try {
       await loadDecisionStream(13, false);
     } finally {
@@ -154,9 +204,12 @@ export default function HomePage() {
 
   async function handleVerifyReceipt() {
     setVerifying(true);
+    setActionError(null);
     try {
       const res = await verifyReceipt(trace.decisionNo);
       setVerification(res);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.detail : "Receipt verification failed");
     } finally {
       setVerifying(false);
     }
@@ -164,9 +217,12 @@ export default function HomePage() {
 
   async function handleFlipSpendCap(capUsd: number) {
     setFlippingCap(true);
+    setActionError(null);
     try {
       const res = await updateSpendCap({ capUsd });
       setSpendCapResponse(res);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.detail : "Spend-cap update failed");
     } finally {
       setFlippingCap(false);
     }
@@ -174,12 +230,17 @@ export default function HomePage() {
 
   async function handleRevokeAntibody(antibodyId: string) {
     setRevoking(true);
+    setActionError(null);
     try {
       const res = await revokeAntibody(antibodyId, {
         signedBy: "maintainer:procurement-compliance-lead",
         reason: "Manual compliance review revocation",
       });
       setRevokedInfo(res);
+      const listRes = await fetchDecisions();
+      if (listRes.decisions.length > 0) setDecisions(listRes.decisions);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.detail : "Antibody revocation failed");
     } finally {
       setRevoking(false);
     }
@@ -220,7 +281,7 @@ export default function HomePage() {
             data-testid="decision-selector"
             value={trace.decisionNo}
             onChange={(e) => void loadDecisionStream(Number(e.target.value), true)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:border-emerald-500 focus:outline-none"
+            className="w-full max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:border-emerald-500 focus:outline-none sm:w-auto"
           >
             {decisions.map((d) => (
               <option key={d.decisionNo} value={d.decisionNo}>
@@ -245,15 +306,32 @@ export default function HomePage() {
 
           <button
             type="button"
-            onClick={() => void loadDecisionStream(10, true)}
-            disabled={loadingStream}
+            onClick={() => void handleDemoReset()}
+            disabled={loadingStream || busyAction !== null}
             data-testid="demo-mode-button"
             className="cursor-pointer rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loadingStream ? "Streaming #10..." : "Demo Mode"}
+            {loadingStream || busyAction === "reset" ? "Streaming #10..." : "Demo Mode"}
           </button>
         </div>
       </header>
+
+      {actionError && (
+        <div
+          role="alert"
+          data-testid="action-error-banner"
+          className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/50 bg-rose-950/60 px-4 py-2.5 text-xs text-rose-100"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="cursor-pointer rounded border border-rose-400/40 px-2 py-0.5 text-[11px] hover:bg-rose-900/50"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* <300ms Progressive SSE Stage Pills */}
       {stages.length > 0 && (
@@ -275,36 +353,53 @@ export default function HomePage() {
       )}
 
       {/* 2-Surface Surgical Cockpit */}
-      <div className="grid gap-5 lg:grid-cols-12">
-        <div className="min-w-0 lg:col-span-7">
-          <OutbreakCanvas
-            trace={trace}
-            showMath={showMath}
-            loopStep={loopStep}
-            busyAction={busyAction}
-            onQuarantine={() => void handleQuarantine()}
-            onReplay={() => void handleReplay()}
-            onMintAntibody={() => void handleMintAntibody()}
-            onPromote={() => void handlePromote()}
-            onFireVariant13={() => void handleFireVariant13()}
-          />
+      {notFoundMessage ? (
+        <section
+          data-testid="decision-not-found"
+          className="flex flex-col items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-5 text-sm text-amber-100"
+        >
+          <h2 className="font-semibold text-white">Decision Not Found</h2>
+          <p className="text-xs text-amber-200">{notFoundMessage}</p>
+          <button
+            type="button"
+            onClick={() => void loadDecisionStream(10, true)}
+            className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+          >
+            Return to Decision #10
+          </button>
+        </section>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-7">
+            <OutbreakCanvas
+              trace={trace}
+              showMath={showMath}
+              loopStep={loopStep}
+              busyAction={busyAction}
+              onQuarantine={() => void handleQuarantine()}
+              onReplay={() => void handleReplay()}
+              onMintAntibody={() => void handleMintAntibody()}
+              onPromote={() => void handlePromote()}
+              onFireVariant13={() => void handleFireVariant13()}
+            />
+          </div>
+          <div className="min-w-0 lg:col-span-5">
+            <AuditReceiptDrawer
+              trace={trace}
+              showMath={showMath}
+              verification={verification}
+              verifying={verifying}
+              onVerifyReceipt={() => void handleVerifyReceipt()}
+              spendCapResponse={spendCapResponse}
+              flippingCap={flippingCap}
+              onFlipSpendCap={(cap) => void handleFlipSpendCap(cap)}
+              revoking={revoking}
+              revokedInfo={revokedInfo}
+              onRevokeAntibody={(id) => void handleRevokeAntibody(id)}
+            />
+          </div>
         </div>
-        <div className="min-w-0 lg:col-span-5">
-          <AuditReceiptDrawer
-            trace={trace}
-            showMath={showMath}
-            verification={verification}
-            verifying={verifying}
-            onVerifyReceipt={() => void handleVerifyReceipt()}
-            spendCapResponse={spendCapResponse}
-            flippingCap={flippingCap}
-            onFlipSpendCap={(cap) => void handleFlipSpendCap(cap)}
-            revoking={revoking}
-            revokedInfo={revokedInfo}
-            onRevokeAntibody={(id) => void handleRevokeAntibody(id)}
-          />
-        </div>
-      </div>
+      )}
 
       {/* Red-Team Guardrail Bar */}
       <RedTeamBar showMath={showMath} />

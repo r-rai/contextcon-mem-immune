@@ -149,3 +149,5 @@ export interface RedTeamResponse {
   latencyMs: number;
   fallbackUsed: boolean;
 }
+
+export const DEMO_SESSION_HEADER = "X-Demo-Session";

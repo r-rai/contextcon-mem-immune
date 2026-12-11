@@ -1,16 +1,17 @@
-import type {
-  DecisionTrace,
-  DecisionsResponse,
-  HealthResponse,
-  PromoteRequest,
-  ReceiptVerifyResponse,
-  RedTeamRequest,
-  RedTeamResponse,
-  RevokeRequest,
-  RevokeResponse,
-  SpendCapRequest,
-  SpendCapResponse,
-  StageEvent,
+import {
+  DEMO_SESSION_HEADER,
+  type DecisionTrace,
+  type DecisionsResponse,
+  type HealthResponse,
+  type PromoteRequest,
+  type ReceiptVerifyResponse,
+  type RedTeamRequest,
+  type RedTeamResponse,
+  type RevokeRequest,
+  type RevokeResponse,
+  type SpendCapRequest,
+  type SpendCapResponse,
+  type StageEvent,
 } from "./contracts";
 import {
   FALLBACK_HEALTH,
@@ -25,31 +26,98 @@ import {
 
 export const EXTERNAL_TIMEOUT_MS = 10_000;
 
+const SESSION_STORAGE_KEY = "mem-immune-demo-session";
+let memoryFallbackSessionId = "";
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export function getDemoSessionId(): string {
+  if (typeof window === "undefined") {
+    return "ssr-default";
+  }
+  try {
+    const existing = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (existing && existing.trim()) {
+      return existing.trim();
+    }
+    const created =
+      typeof window.crypto?.randomUUID === "function"
+        ? window.crypto.randomUUID()
+        : `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, created);
+    return created;
+  } catch {
+    if (!memoryFallbackSessionId) {
+      memoryFallbackSessionId = `mem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    return memoryFallbackSessionId;
+  }
+}
+
+function sessionHeaders(extra?: HeadersInit): HeadersInit {
+  return {
+    [DEMO_SESSION_HEADER]: getDemoSessionId(),
+    ...extra,
+  };
+}
+
+async function extractErrorDetail(response: Response): Promise<string> {
+  try {
+    const payload = (await response.json()) as { detail?: unknown; error?: unknown };
+    if (typeof payload.detail === "string" && payload.detail.trim()) {
+      return payload.detail;
+    }
+    if (typeof payload.error === "string" && payload.error.trim()) {
+      return payload.error;
+    }
+  } catch {
+    // ignore JSON parse failure
+  }
+  return `Request failed with HTTP ${response.status}`;
+}
+
 async function fetchJsonWithTimeout<T>(
   url: string,
   init: RequestInit | undefined,
-  fallback: () => T,
+  fallback: () => T | Promise<T>,
 ): Promise<{ data: T; timedOutOrOffline: boolean }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), EXTERNAL_TIMEOUT_MS);
   try {
     const response = await fetch(url, {
       ...init,
-      headers: {
+      headers: sessionHeaders({
         Accept: "application/json",
         ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...init?.headers,
-      },
+        ...(init?.headers as Record<string, string> | undefined),
+      }),
       cache: "no-store",
       signal: controller.signal,
     });
+    if (response.status >= 400 && response.status < 500) {
+      const detail = await extractErrorDetail(response);
+      throw new ApiError(response.status, detail);
+    }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
     const data = (await response.json()) as T;
     return { data, timedOutOrOffline: false };
-  } catch {
-    return { data: fallback(), timedOutOrOffline: true };
+  } catch (err) {
+    if (err instanceof ApiError) {
+      throw err;
+    }
+    return { data: await fallback(), timedOutOrOffline: true };
   } finally {
     clearTimeout(timer);
   }
@@ -59,6 +127,15 @@ export async function fetchHealth(): Promise<HealthResponse> {
   const { data } = await fetchJsonWithTimeout<HealthResponse>(
     "/api/health",
     { method: "GET" },
+    () => FALLBACK_HEALTH,
+  );
+  return data;
+}
+
+export async function resetDemoSession(): Promise<HealthResponse> {
+  const { data } = await fetchJsonWithTimeout<HealthResponse>(
+    "/api/demo/reset",
+    { method: "POST" },
     () => FALLBACK_HEALTH,
   );
   return data;
@@ -77,7 +154,13 @@ export async function fetchDecision(decisionNo: number): Promise<DecisionTrace> 
   const { data } = await fetchJsonWithTimeout<DecisionTrace>(
     `/api/decisions/${decisionNo}`,
     { method: "GET" },
-    () => fallbackDecision(decisionNo),
+    () => {
+      const fb = fallbackDecision(decisionNo);
+      if (!fb) {
+        throw new ApiError(404, `Decision ${decisionNo} not found`);
+      }
+      return fb;
+    },
   );
   return data;
 }
@@ -95,10 +178,14 @@ export async function streamDecision(
   try {
     const response = await fetch(`/api/decisions/${decisionNo}/stream`, {
       method: "GET",
-      headers: { Accept: "text/event-stream" },
+      headers: sessionHeaders({ Accept: "text/event-stream" }),
       cache: "no-store",
       signal: controller.signal,
     });
+    if (response.status >= 400 && response.status < 500) {
+      const detail = await extractErrorDetail(response);
+      throw new ApiError(response.status, detail);
+    }
     if (!response.ok || !response.body) {
       throw new Error(`SSE HTTP ${response.status}`);
     }
@@ -143,8 +230,14 @@ export async function streamDecision(
     if (buffer.trim()) processChunk(buffer.trim());
     if (finalTrace) return finalTrace;
     throw new Error("SSE stream closed without final trace");
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError) {
+      throw err;
+    }
     const fb = fallbackDecision(decisionNo);
+    if (!fb) {
+      throw new ApiError(404, `Decision ${decisionNo} not found`);
+    }
     for (const ev of fallbackStagesForDecision(fb)) {
       onStage(ev);
     }
@@ -168,7 +261,11 @@ export async function quarantineDecision(decisionNo: number): Promise<DecisionTr
   const { data } = await fetchJsonWithTimeout<DecisionTrace>(
     `/api/decisions/${decisionNo}/quarantine`,
     { method: "POST" },
-    () => ({ ...fallbackDecision(decisionNo), fallbackUsed: true, runLabel: "Recorded Run" }),
+    () => {
+      const fb = fallbackDecision(decisionNo);
+      if (!fb) throw new ApiError(404, `Decision ${decisionNo} not found`);
+      return { ...fb, fallbackUsed: true, runLabel: "Recorded Run" };
+    },
   );
   return data;
 }
@@ -177,7 +274,11 @@ export async function replayDecision(decisionNo: number): Promise<DecisionTrace>
   const { data } = await fetchJsonWithTimeout<DecisionTrace>(
     `/api/decisions/${decisionNo}/replay`,
     { method: "POST" },
-    () => ({ ...fallbackDecision(decisionNo), fallbackUsed: true, runLabel: "Recorded Run" }),
+    () => {
+      const fb = fallbackDecision(decisionNo);
+      if (!fb) throw new ApiError(404, `Decision ${decisionNo} not found`);
+      return { ...fb, fallbackUsed: true, runLabel: "Recorded Run" };
+    },
   );
   return data;
 }
@@ -186,7 +287,11 @@ export async function mintAntibody(decisionNo: number): Promise<DecisionTrace> {
   const { data } = await fetchJsonWithTimeout<DecisionTrace>(
     `/api/decisions/${decisionNo}/antibody`,
     { method: "POST" },
-    () => ({ ...fallbackDecision(decisionNo), fallbackUsed: true, runLabel: "Recorded Run" }),
+    () => {
+      const fb = fallbackDecision(decisionNo);
+      if (!fb) throw new ApiError(404, `Decision ${decisionNo} not found`);
+      return { ...fb, fallbackUsed: true, runLabel: "Recorded Run" };
+    },
   );
   return data;
 }
@@ -200,6 +305,7 @@ export async function promoteAntibody(
     { method: "POST", body: JSON.stringify(body) },
     () => {
       const fb = fallbackDecision(10);
+      if (!fb) throw new ApiError(404, `Antibody ${antibodyId} not found`);
       return {
         ...fb,
         antibody: fb.antibody

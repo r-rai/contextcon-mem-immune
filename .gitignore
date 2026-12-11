@@ -22,3 +22,6 @@ coverage/
 
 # Claude Code agent worktrees (cross-agent checkout protocol)
 .claude/worktrees/
+
+# Generated prebuild seed copy
+frontend/src/lib/generated-seed.json

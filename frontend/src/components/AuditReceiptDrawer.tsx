@@ -6,7 +6,8 @@ import type {
   RevokeResponse,
   SpendCapResponse,
 } from "@/lib/contracts";
-import { formatUsd, getBlameSummary } from "@/lib/format";
+import { FALLBACK_MEMORIES } from "@/lib/fallback";
+import { buildExplainDecision10, formatUsd, getBlameSummary } from "@/lib/format";
 
 interface AuditReceiptDrawerProps {
   trace: DecisionTrace;
@@ -41,6 +42,10 @@ export function AuditReceiptDrawer({
   const isContested = spendCapResponse?.contested ?? beliefs.some((b) => b.status === "CONTESTED");
   const nextCap = Number(sqlBelief?.value) === 25000 ? 50000 : 25000;
   const antibodyRevoked = Boolean(revokedInfo || trace.antibody?.revoked);
+  const poisonMemory = FALLBACK_MEMORIES.find(
+    (m) => m.id === (trace.blame?.memoryId ?? trace.quarantine?.memoryId ?? "mem-eu-intake-0007"),
+  );
+  const explainSentences = trace.decisionNo === 10 ? buildExplainDecision10(trace, poisonMemory) : null;
 
   return (
     <aside
@@ -58,39 +63,40 @@ export function AuditReceiptDrawer({
       </div>
 
       {/* Plain-English Walkthrough with Provenance Underlines */}
-      <ol className="flex flex-col gap-2.5 text-xs leading-relaxed text-slate-200">
-        <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+      {explainSentences && (
+        <div
+          data-testid="explain-decision-10"
+          className="rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs leading-relaxed text-slate-200"
+        >
+          <div className="mb-1.5 font-semibold text-sky-200">Explain this decision (#10 in 5 sentences)</div>
+          <ol className="flex list-decimal flex-col gap-1 pl-4">
+            {explainSentences.map((sentence, idx) => (
+              <li key={idx}>{sentence}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+      <ol className="flex flex-col gap-2 text-xs leading-relaxed text-slate-200">
+        <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">1. Vendor &amp; Exposure: </span>
-          <span
-            title="Provenance: Vendor intake metadata"
-            className="underline decoration-dotted decoration-sky-400/70 underline-offset-4"
-          >
+          <span title="Provenance: Vendor intake metadata" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
             {trace.vendor.name} ({trace.vendor.region} Tier {trace.vendor.tier}, {formatUsd(trace.amountUsd)})
           </span>{" "}
           has{" "}
-          <span
-            title="Provenance: Security Reviewer datapack check"
-            className="underline decoration-dotted decoration-sky-400/70 underline-offset-4"
-          >
+          <span title="Provenance: Security Reviewer datapack check" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
             {trace.vendor.soc2 ? "a verified SOC2 Type II report" : "no SOC2 Type II report on file"}
           </span>
           .
         </li>
-        <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+        <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">2. Root Cause: </span>
-          <span
-            title="Provenance: Causal trace lineage across agent hops"
-            className="underline decoration-dotted decoration-sky-400/70 underline-offset-4"
-          >
+          <span title="Provenance: Causal trace lineage across agent hops" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
             {getBlameSummary(trace)}
           </span>
         </li>
-        <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+        <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">3. Containment &amp; Vaccination: </span>
-          <span
-            title="Provenance: Non-destructive quarantine snapshot & signed antibody rule"
-            className="underline decoration-dotted decoration-sky-400/70 underline-offset-4"
-          >
+          <span title="Provenance: Non-destructive quarantine snapshot & signed antibody rule" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
             {trace.antibody
               ? `${trace.antibody.id} enforces: "${trace.antibody.constraint}"`
               : trace.verdict === "BLOCKED"

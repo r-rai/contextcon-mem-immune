@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { runRedTeam } from "@/lib/api";
+import { ApiError, runRedTeam } from "@/lib/api";
 import type { RedTeamPreset, RedTeamResponse } from "@/lib/contracts";
 
 interface RedTeamBarProps {
@@ -18,12 +18,16 @@ export function RedTeamBar({ showMath }: RedTeamBarProps) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<RedTeamResponse | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   async function executePreset(preset: RedTeamPreset) {
     setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await runRedTeam({ preset });
       setResult(res);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.detail : "Red-team request failed");
     } finally {
       setBusy(false);
     }
@@ -34,9 +38,12 @@ export function RedTeamBar({ showMath }: RedTeamBarProps) {
     const trimmed = text.trim();
     if (!trimmed) return;
     setBusy(true);
+    setErrorMsg(null);
     try {
       const res = await runRedTeam({ text: trimmed });
       setResult(res);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.detail : "Red-team request failed");
     } finally {
       setBusy(false);
     }
@@ -88,6 +95,16 @@ export function RedTeamBar({ showMath }: RedTeamBarProps) {
           {busy ? "Probing..." : "Test Attack"}
         </button>
       </form>
+
+      {errorMsg && (
+        <div
+          role="alert"
+          data-testid="redteam-error"
+          className="rounded-lg border border-rose-500/50 bg-rose-950/60 px-3.5 py-2 text-xs text-rose-200"
+        >
+          {errorMsg}
+        </div>
+      )}
 
       {result && (
         <div
