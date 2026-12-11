@@ -21,8 +21,8 @@ Replace every hand-typed number in the demo with one computed by a deterministic
 ## 3. Product LLM Spend Cap
 | Provider / Model | Cap (USD) | Reset Window | Owner Approval |
 | :--- | :--- | :--- | :--- |
-| MiniMax / model in `MINIMAX_MODEL` (pin it: `.env.example` says `MiniMax-M2.5`, the CP1 ping used `MiniMax-M4`) | 1.00 | This work order | Within SPEC §3 event cap (USD 5); user confirms at review |
-| Gemini / a current Flash model (replaces the 404'd `gemini-2.5-flash`) | 0.25 (one re-ping) | This work order | Within SPEC §3 event cap (USD 3) |
+| MiniMax / model in `MINIMAX_MODEL` (pin it: `.env.example` says `MiniMax-M2.5`, the CP1 ping used `MiniMax-M4`) | 1.00 | This work order | **Approved by user 2026-12-11** (within SPEC §3 event cap USD 5) |
+| Gemini / a current Flash model (replaces the 404'd `gemini-2.5-flash`) | 0.25 (one re-ping) | This work order | **Approved by user 2026-12-11** (within SPEC §3 event cap USD 3) |
 | Meko Cloud | Free tier | Event | Log `track_token_usage` calls in `docs/AGENT-LOG.md` |
 
 The core engines make **zero** LLM calls. LLM calls in CP2 are limited to the live `agent` stage (hop reasoning text) and pings. The Tier B 10-vs-10 token benchmark (§6.4 #4) is **not** in CP2; it moves to the rc-3 order.
@@ -46,7 +46,7 @@ Only Step 1a (Worker 1, small) runs first. Steps 1, 2 and 3 then run in parallel
    - Set `GEMINI_MODEL` to a current Flash model that the API accepts (check the API's model list; do not guess) and re-ping once.
    - Run the DB ping against **YugabyteDB** (Docker `yugabytedb/yugabyte` with `yugabyted`, or Aeon free tier) with `schema.sql` applied. A Postgres result cannot back a "YugabyteDB" claim.
    - Write all results to `docs/evidence/cp2-pings.json` and update the `Sponsor / Model API Ping` line in HANDOFF. Claude then updates the SPEC §1/§3 model names.
-   - **Cross-user E5:** re-run `ping_meko.py --mode cloud` with agent B on `MEKO_API_KEY_AGENT_B` (a second Meko account) and write the result to `docs/evidence/cp2-e5-crossuser.json`. If no second account is available, record `skipped` with the reason; `proxy_fallback` stays.
+   - **Cross-user E5:** re-run `ping_meko.py --mode cloud` with agent B on `MEKO_API_KEY_AGENT_B`. The user added a second Meko account key to `.env` on 2026-12-11; confirm `identityMode` in the output shows two distinct users and write the result to `docs/evidence/cp2-e5-crossuser.json`. If no second account is available, record `skipped` with the reason; `proxy_fallback` stays.
    - Exit gate: `docs/evidence/cp2-pings.json` has `ok: true` for:
      - `db`, with `engine: "yugabytedb"` and a server version string
      - `minimax`
