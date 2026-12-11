@@ -4,7 +4,7 @@ Keep this file under 60 lines (gate warns above 80 lines; never delete the requi
 
 ## Current Milestone & Live Links
 - **Checkpoint / Phase:** CP1 reviewed at `rc-1` (2026-12-11) — CP2 build open; next stop `rc-2` (target Dec 16) for `reviewer` + `judge-auditor`
-- **Last Gate (`bash scripts/verify.sh`):** Full `bash scripts/verify.sh` PASS + `pytest -q` (11 passed) + `scripts/quickstart.sh` PASS · **Tag:** `rc-1`
+- **Last Gate (`bash scripts/verify.sh`):** Full `bash scripts/verify.sh` PASS + `pytest -q` (11 passed at `rc-1`; 13 after Claude's P0-1 fix `a57aeb3`) + `scripts/quickstart.sh` PASS · **Tag:** `rc-1` (re-tag `rc-1b` after merge)
 - **Active Work Order (`docs/plans/`):** `docs/plans/cp2-immune-loop.md` (CP1 order `done`; rc-1 carry-over in its §7)
 - **Live / Demo Target:** must-have = offline `scripts/quickstart.sh` (`MEKO_MODE=replay`) + repo + <5 min video; hosted URL nice-to-have from CP2 (E1)
 - **Sponsor / Model API Ping:** Meko Cloud PASS (`memory_get_all(promoted=true)` found=true; `memory_search`/`context_search` found=false) · Meko Local PASS (`context_search`/`memory_get_all(promoted=true)` found=true; `memory_search` found=false) · DB PASS (local Docker `postgres:16-alpine` `SELECT 1` + 7 tables, 163ms) · MiniMax PASS (`MiniMax-M4`, 1967ms) · Gemini FAIL (HTTP 404 deprecated `gemini-2.5-flash`, allowed at CP1)

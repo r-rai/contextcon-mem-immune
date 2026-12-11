@@ -28,7 +28,7 @@ Replace every hand-typed number in the demo with one computed by a deterministic
 The core engines make **zero** LLM calls. LLM calls in CP2 are limited to the live `agent` stage (hop reasoning text) and pings. The Tier B 10-vs-10 token benchmark (§6.4 #4) is **not** in CP2; it moves to the rc-3 order.
 
 ## 4. Ordered Steps & Exit Gates
-Steps 0 and 1a run first (Worker 1, small). Steps 1, 2 and 3 then run in parallel, one worker each, inside SPEC §4 locks. Each of those steps has a per-worker gate. All cross-worker gates are checked in Step 4, after merge.
+Only Step 1a (Worker 1, small) runs first. Steps 1, 2 and 3 then run in parallel, one worker each, inside SPEC §4 locks. Step 0 runs alongside them, since it may wait on user-held accounts. Each step has a per-worker gate. Step 0's gate and all cross-worker gates are checked in Step 4, before tagging.
 
 ### Design locks for this order (read before coding)
 - **Fixture vs. derived (evidence integrity).** In `seed/demo-data.json`, the `memories[]`, `agents[]`, vendor and amount data, the hop sequence (`agent`, `datapack`, `memoryIdsRead/Written`, `conversationId`, `turn`, `action`, `reasoning`) and the recorded `latencyMs` and `tokens` are **hand-authored fixtures**. Every other field is **derived**: `verdict`, `verdictAfterHeal`, `beliefs[].trust/status`, `canary`, `blame`, `quarantine.snapshotSha256`, `antibody.id/constraint`, and the `receipt` chain. `scripts/app/verify_metrics.py --write` computes the derived fields by running the backend engines in `replay` mode and writes them into the seed. `--check` recomputes them and fails on any diff (it ignores `latencyMs`, `tokens` and timestamps). No derived value is typed by hand. Update `_meta.provenance` to say exactly this.
@@ -41,7 +41,7 @@ Steps 0 and 1a run first (Worker 1, small). Steps 1, 2 and 3 then run in paralle
 - **Lock exceptions for this order** (note them in HANDOFF): Worker 1 may write `docs/evidence/cp2-pings.json` and `docs/evidence/cp2-e5-crossuser.json` (same exception as CP1). Screenshots go in `docs/assets/`, which Worker 3 owns, so Worker 3 takes them in Step 4.
 - **Contracts stay frozen** (`schemaVersion: cp0-1`). If a field must change, stop and add a `## Requests` line for Claude; do not bump the version yourself.
 
-0. **[Worker 1] rc-1 review fixes + provider re-pings** (see §7 for the rc-1 review table; fix every P0 and every P1 owned by Worker 1 first)
+0. **[Worker 1, alongside Steps 1–3] rc-1 review fixes + provider re-pings** (fix the §7 rows assigned to Step 0. If a second Meko key, YugabyteDB or a working Gemini model is unavailable, record `skipped` with the reason in the evidence JSON and continue. Never fabricate a result.)
    - Pin `MINIMAX_MODEL` to the model you actually call, and use the same value in `.env.example`, `llm_client.py` and `ping_all.py`.
    - Set `GEMINI_MODEL` to a current Flash model that the API accepts (check the API's model list; do not guess) and re-ping once.
    - Run the DB ping against **YugabyteDB** (Docker `yugabytedb/yugabyte` with `yugabyted`, or Aeon free tier) with `schema.sql` applied. A Postgres result cannot back a "YugabyteDB" claim.
@@ -122,7 +122,7 @@ Cut in this order:
 | ID | Where | Finding → required fix | Owner / Step |
 | :- | :- | :- | :- |
 | P0-1 ✅ | `meko_client.py` `get_decisions` | Default `MEKO_MODE=local` served seed data as `runLabel: "Live"`. **Fixed by Claude:** seed decisions now always return `fallbackUsed: true`, and the regression test `test_seed_decisions_never_labeled_live[local,cloud]` covers it. When real live traces exist, only they may say `Live`. | Claude (done) |
-| P1-1 | `tests/test_contracts.py:58` | The key-order check is circular: it compares the dumped model with itself. `schemas.py` defaults let a seed omit nullable keys. Fix: compare raw seed keys recursively, make nullable fields required (no defaults), and add a test that diffs `contracts.ts` field names against the schema aliases. | W3 + W1, Step 2 / 1a |
+| P1-1 | `tests/test_contracts.py:58` | The key-order check is circular: it compares the dumped model with itself. `schemas.py` defaults let a seed omit nullable keys. Fix: compare raw seed keys recursively, make nullable fields required (no defaults; `schemas.py` is a contract file, so add a HANDOFF note even though the wire shape is unchanged), and add a test that diffs `contracts.ts` field names against the schema aliases. | W3 + W1, Step 2 / 1a |
 | P1-2 | `main.py` SSE | `StageEvent` emits `"hop":null`, but the contract says `hop?:`. Fix: `model_dump_json(by_alias=True, exclude_none=True)`. | W1, Step 1a |
 | P1-3 | `main.py` SSE, `DemoConsole.tsx` | Stage messages claim FIDES, canary and receipt work that never ran, and "(Verified)" is a stored boolean. Fix: until the engines exist, messages say "replayed from seed"; the UI calls `/api/receipts/{n}/verify`. | W1 Step 1, W2 Step 3 |
 | P1-4 | `DemoConsole.tsx:62`, routes | Tier A exists only in unit tests: no `AbortController` timeout, no client fallback, SSE unused. Fix: 10s `AbortController` + seed fallback; consume `/stream`. | W2, Step 3 |
