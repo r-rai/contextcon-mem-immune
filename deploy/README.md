@@ -3,11 +3,13 @@
 Shared VPS notes:
 - Existing `caddy` container owns ports `80`/`443` on the external Docker network `apps` and serves `forgebench.ravirai.in` (must remain untouched and up).
 - Do **not** publish host ports or add another Caddy container in `deploy/docker-compose.yml`.
+- Known limits (see `docs/DISCLOSURES.md` §10): YSQL password auth is not enforced by `yugabyted` (the DB is protected by the private network only); sessions are in-memory, so run one uvicorn worker; Meko writes are capped by `MEKO_WRITE_BUDGET_PER_HOUR`. Set real `ANTIBODY_HMAC_KEY` / `CANARY_HMAC_KEY` values; blank keys fall back to the public demo keys.
+- Edit the Caddyfile only by appending or `cat >` (it is a single-file bind mount; `sed -i` swaps the inode and Caddy would keep reading the old file).
 
 ## 1. Clone & Configure (`~/apps/mem-immune`)
 
 ```bash
-git clone https://github.com/ravichandran-s/contextcon-mem-immune.git ~/apps/mem-immune
+git clone https://github.com/r-rai/contextcon-mem-immune.git ~/apps/mem-immune
 cd ~/apps/mem-immune
 cp deploy/.env.example deploy/.env
 # Fill MEKO_API_KEY, YB_PASSWORD, MCP_PROXY_TOKEN, ANTIBODY_HMAC_KEY, CANARY_HMAC_KEY in deploy/.env

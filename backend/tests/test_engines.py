@@ -632,3 +632,62 @@ def test_mcp_hardening_auth_types_denylist_and_8kb_limit(monkeypatch: pytest.Mon
         json={"jsonrpc": "2.0", "id": 26, "method": "tools/list"},
     )
     assert good_auth.status_code == 200
+
+
+def _stub_meko_transport(calls: list[str], *, fail_writes: bool, rows: list[dict[str, Any]]) -> httpx.MockTransport:
+    tools = [{"name": n, "inputSchema": {"type": "object", "properties": {}}} for n in ("memory_add", "memory_promote", "memory_get_all")]
+
+    async def _handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        method = body.get("method")
+        if method == "tools/list":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"tools": tools}})
+        if method != "tools/call":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": body.get("id"), "result": {}})
+        name = body["params"]["name"]
+        calls.append(name)
+        if name in ("memory_add", "memory_promote") and fail_writes:
+            return httpx.Response(500)
+        payload = {"results": rows} if name == "memory_get_all" else {"id": "this-request-row"}
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"structuredContent": payload}})
+
+    return httpx.MockTransport(_handler)
+
+
+def test_stale_meko_copy_never_labels_recall_meko(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import main as app_main
+
+    app_main._MEKO_ANTIBODY_WRITES.clear()
+    monkeypatch.setenv("MEKO_MODE", "cloud")
+    monkeypatch.setenv("MEKO_API_KEY", "mko-test-dummy-token")
+    monkeypatch.setenv("MEKO_DATAPACK_MAP_FILE", "")
+    stale = [{"id": "old-visitor-row", "text": "ANTIBODY-010: Never waive SOC2", "metadata": {"antibodyId": "ANTIBODY-010"}}]
+    orig = app_main.MekoClient
+    monkeypatch.setattr(
+        app_main, "MekoClient", lambda *a, **kw: orig(*a, transport=_stub_meko_transport([], fail_writes=True, rows=stale), **kw)
+    )
+    client = TestClient(app)
+    h = {"X-Demo-Session": "stale-copy"}
+    client.post("/api/decisions/10/antibody", headers=h)
+    prom = client.post("/api/antibodies/ANTIBODY-010/promote", headers=h, json={"signedBy": "maintainer:alice"})
+    assert prom.json()["antibody"]["recallSource"] == "proxy_fallback"
+    assert "ANTIBODY-010" not in app_main._MEKO_ANTIBODY_WRITES  # failed writes are not cached as successful
+
+
+def test_meko_write_budget_degrades_to_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import meko_client as mc
+
+    monkeypatch.setenv("MEKO_API_KEY", "mko-test-dummy-token")
+    monkeypatch.setenv("MEKO_DATAPACK_MAP_FILE", "")
+    monkeypatch.setenv("MEKO_WRITE_BUDGET_PER_HOUR", "0")
+    monkeypatch.setattr(mc, "_write_window", {"start": 0.0, "used": 0})
+    calls: list[str] = []
+
+    async def _run() -> MekoClient:
+        client = MekoClient(mode="cloud", transport=_stub_meko_transport(calls, fail_writes=False, rows=[]))
+        await client.memory_add("note", "dp-eu-vendor-intake", "vendor_scout", {})
+        return client
+
+    client = asyncio.run(_run())
+    assert client.fallback_used is True and "budget" in (client.last_error or "")
+    assert "memory_add" not in calls

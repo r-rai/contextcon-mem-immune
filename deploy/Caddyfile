@@ -1,4 +1,8 @@
 memimmune.ravirai.in {
+    request_body {
+        max_size 64KB
+    }
+
     handle /api/* {
         reverse_proxy mem-immune-backend:8000
     }
