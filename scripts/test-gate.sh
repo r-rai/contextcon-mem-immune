@@ -242,7 +242,7 @@ setup() {
   rm -rf "$W/r"; mkdir -p "$W/r"
   # Never copy attached Claude worktrees (full checkouts under .claude/worktrees/) into the sandbox.
   (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' ./scripts ./.claude ./.agents ./.githooks ./docs ./templates ./.gitignore ./GEMINI.md ./CLAUDE.md) | (cd "$W/r" && tar xf -)
-  rm -rf "$W/r/docs/assets" "$W/r/docs/SPEC.md" "$W/r/docs/GOALS.md" "$W/r/docs/.kickoff-profile"
+  rm -rf "$W/r/docs/assets" "$W/r/docs/SPEC.md" "$W/r/docs/GOALS.md" "$W/r/docs/.kickoff-profile" "$W/r/scripts/quickstart.sh" "$W/r/scripts/app"
   cd "$W/r"
 }
 v() { bash scripts/verify.sh >/dev/null 2>&1; echo $?; }
