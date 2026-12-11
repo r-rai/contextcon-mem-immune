@@ -22,7 +22,7 @@ Replace every hand-typed number in the demo with one computed by a deterministic
 | Provider / Model | Cap (USD) | Reset Window | Owner Approval |
 | :--- | :--- | :--- | :--- |
 | MiniMax / model in `MINIMAX_MODEL` (pin it: `.env.example` says `MiniMax-M2.5`, the CP1 ping used `MiniMax-M4`) | 1.00 | This work order | **Approved by user 2026-12-11** (within SPEC §3 event cap USD 5) |
-| Gemini / a current Flash model (replaces the 404'd `gemini-2.5-flash`) | 0.25 (one re-ping) | This work order | **Approved by user 2026-12-11** (within SPEC §3 event cap USD 3) |
+| Gemini / Gemini 3.8 Flash (user choice; replaces the 404'd `gemini-2.5-flash`) | 0.25 (one re-ping) | This work order | **Approved by user 2026-12-11** (within SPEC §3 event cap USD 3) |
 | Meko Cloud | Free tier | Event | Log `track_token_usage` calls in `docs/AGENT-LOG.md` |
 
 The core engines make **zero** LLM calls. LLM calls in CP2 are limited to the live `agent` stage (hop reasoning text) and pings. The Tier B 10-vs-10 token benchmark (§6.4 #4) is **not** in CP2; it moves to the rc-3 order.
@@ -41,12 +41,12 @@ Only Step 1a (Worker 1, small) runs first. Steps 1, 2 and 3 then run in parallel
 - **Lock exceptions for this order** (note them in HANDOFF): Worker 1 may write `docs/evidence/cp2-pings.json` and `docs/evidence/cp2-e5-crossuser.json` (same exception as CP1). Screenshots go in `docs/assets/`, which Worker 3 owns, so Worker 3 takes them in Step 4.
 - **Contracts stay frozen** (`schemaVersion: cp0-1`). If a field must change, stop and add a `## Requests` line for Claude; do not bump the version yourself.
 
-0. **[Worker 1, alongside Steps 1–3] rc-1 review fixes + provider re-pings** (fix the §7 rows assigned to Step 0. If a second Meko key, YugabyteDB or a working Gemini model is unavailable, record `skipped` with the reason in the evidence JSON and continue. Never fabricate a result.)
+0. **[Worker 1, alongside Steps 1–3] rc-1 review fixes + provider re-pings** (fix the §7 rows assigned to Step 0. The three provider checks below are **required**: the user supplied the second Meko key, chose the Gemini model and had Claude install YugabyteDB. If one fails, write the real error to the evidence JSON and keep building Steps 1–3; `rc-2` is not tagged until all three pass. Never fabricate a result.)
    - Pin `MINIMAX_MODEL` to the model you actually call, and use the same value in `.env.example`, `llm_client.py` and `ping_all.py`.
-   - Set `GEMINI_MODEL` to a current Flash model that the API accepts (check the API's model list; do not guess) and re-ping once.
-   - Run the DB ping against **YugabyteDB** (Docker `yugabytedb/yugabyte` with `yugabyted`, or Aeon free tier) with `schema.sql` applied. A Postgres result cannot back a "YugabyteDB" claim.
+   - Set `GEMINI_MODEL` to **Gemini 3.8 Flash** (user decision, 2026-12-11). Take the exact model id from the API's model list (probably `gemini-3.8-flash`), use it in `.env.example`, `llm_client.py` and `ping_all.py`, and re-ping once.
+   - Run the DB ping against **YugabyteDB**. Claude installed it locally on 2026-12-11: Docker container `mem-immune-yb` (`yugabytedb/yugabyte`), with YSQL on `127.0.0.1:5434` (user `yugabyte`, db `yugabyte`, server `PostgreSQL 15.12-YB-2026.1.3.2-b0`). `schema.sql` is already applied (all 7 tables), and `SELECT … FOR UPDATE` and `WITH RECURSIVE` were smoke-tested. Set `DATABASE_URL` in `.env` to that address. The old Postgres container on `:5433` stays for comparison only; a Postgres result cannot back a "YugabyteDB" claim.
    - Write all results to `docs/evidence/cp2-pings.json` and update the `Sponsor / Model API Ping` line in HANDOFF. Claude then updates the SPEC §1/§3 model names.
-   - **Cross-user E5:** re-run `ping_meko.py --mode cloud` with agent B on `MEKO_API_KEY_AGENT_B`. The user added a second Meko account key to `.env` on 2026-12-11; confirm `identityMode` in the output shows two distinct users and write the result to `docs/evidence/cp2-e5-crossuser.json`. If no second account is available, record `skipped` with the reason; `proxy_fallback` stays.
+   - **Cross-user E5:** re-run `ping_meko.py --mode cloud` with agent B on `MEKO_API_KEY_AGENT_B`. The user added a second Meko account key to `.env` on 2026-12-11; confirm `identityMode` in the output shows two distinct users and write the result to `docs/evidence/cp2-e5-crossuser.json`. If B still sees nothing, that is a valid result: record it, and `proxy_fallback` stays.
    - Exit gate: `docs/evidence/cp2-pings.json` has `ok: true` for:
      - `db`, with `engine: "yugabytedb"` and a server version string
      - `minimax`
@@ -102,10 +102,9 @@ Only Step 1a (Worker 1, small) runs first. Steps 1, 2 and 3 then run in parallel
 Cut in this order:
 1. The mobile screenshot polish (the build must still pass).
 2. The `RedTeamBar` free-text box (keep the 3 presets).
-3. The SQL parity tests, if YugabyteDB setup stalls. Keep the Python engines, and log the gap in HANDOFF; do not claim "YugabyteDB" in the UI until the parity test passes.
-4. The `/mcp` proxy's write-path filtering (keep read-path filtering).
+3. The `/mcp` proxy's write-path filtering (keep read-path filtering).
 
-**Never cut:** `verify_metrics.py --check`, `#13` blocked at Hop 1, non-destructive quarantine ordering (snapshot before `memory_update`), and the `Recorded Run` labeling.
+**Never cut:** the YugabyteDB SQL/Python parity test, `verify_metrics.py --check`, `#13` blocked at Hop 1, non-destructive quarantine ordering (snapshot before `memory_update`), and the `Recorded Run` labeling.
 
 ## 6. Report-Back Block
 - **Commits made:**
