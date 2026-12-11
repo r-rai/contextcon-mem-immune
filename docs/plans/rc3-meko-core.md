@@ -185,10 +185,10 @@ Cut in this order:
 - deck and video (CP3/CP4).
 
 ## 6. Report-Back Block
-- **Commits made:** [hash + subject]
-- **Gate (`bash scripts/verify.sh`) result:** [PASS/FAIL + test counts]
-- **`verify_metrics.py --check` + `seed_meko.py --check` results:** [catch rate (n), false-positive rate (n), blockedAtHop1Count; Meko ids written]
-- **Hosted URL + two-session check:** [URL, result]
-- **Items done / deferred:** [...]
-- **Out-of-lock files touched:** [None / list]
-- **Checkpoint `/usage` snapshot:** [5h % / weekly % logged in `docs/AGENT-LOG.md`]
+- **Commits made:** `d4b85bb` (merged `claude/hopeful-turing-e2ba45`), `ba984af` (Steps 1–4 backend + seed + metrics + Meko traces), `435ea6c` (Step 5 frontend), `829b468` (Step 6 docs + true-res screenshots), `c0a7571` (Step 7 Dockerfiles + `deploy/`)
+- **Gate (`bash scripts/verify.sh`) result:** `VERIFY_SUBMIT=1 bash scripts/verify.sh` PASS (`next build` PASS, backend `30 passed, 1 skipped`, root `tests/` `12 passed`, total `42 passed, 1 skipped`; live YB parity `1 passed` on `:5434`; `bash scripts/quickstart.sh` PASS)
+- **`verify_metrics.py --check` + `seed_meko.py --check` results:** `verify_metrics.py --check` PASS (`13/13` receipts, `blockedAtHop1Count=1`, catch rate `100% (10/10)`, false-positive rate `0% (0/10)`); `seed_meko.py --check` PASS (`4` datapacks, `24` memories via `memory_get_by_id`, `13` conversations via `conversation_get`, `13/13` SHA-256 receipts matched)
+- **Hosted URL + two-session check:** Local `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.local.yml` verified (`:3080/` `200`, `/api/health` `db: "up"`, live YB spend-cap `CONTESTED`, two-session `X-Demo-Session` isolation PASS, `/mcp` `401` unauth / `200` bearer, `restart backend` recovery PASS). VPS deployment to `https://memimmune.ravirai.in` deferred to Claude post-review per Step 8 order.
+- **Items done / deferred:** All rc-3 implementation & local verification steps (1a, 1–6, 7 local, 8) done; VPS deploy (`memimmune.ravirai.in`) awaits Claude `reviewer`; `rc-4` items (10-vs-10 token benchmark, cross-tool MCP client demo, Portal screenshot, deck/video) remain out of scope.
+- **Out-of-lock files touched:** Pre-approved lock exceptions only: `docs/evidence/rc3-meko-datapacks.json`, `docs/evidence/rc3-meko-traces.json`, `docs/evidence/rc3-e5-accounts.json` (W1); `deploy/*` & `backend/Dockerfile` (W1); `frontend/Dockerfile` & `frontend/scripts/copy-seed.mjs` (W2); `docs/SPEC.md` §4.2 updated for `POST /api/demo/reset` + `X-Demo-Session`.
+- **Checkpoint `/usage` snapshot:** Antigravity executor turn (`$0.00` product LLM spend logged in `docs/AGENT-LOG.md`); awaiting Claude `reviewer` `/usage` at `rc-3` review.
