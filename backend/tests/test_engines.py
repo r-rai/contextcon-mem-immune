@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -176,8 +177,10 @@ def test_end_to_end_quarantine_replay_antibody_promote_blocks_13_and_verifies_re
 
 def test_mcp_proxy_filters_denylist_revoked_and_fides() -> None:
     client = TestClient(app)
-    # Quarantine mem-eu-intake-0007 and verify memory_search filters it out
+    # Quarantine mem-eu-intake-0007 and promote ANTIBODY-010, then verify memory_search filters culprit & includes antibody
     client.post("/api/decisions/10/quarantine")
+    client.post("/api/decisions/10/antibody")
+    client.post("/api/antibodies/ANTIBODY-010/promote", json={"signedBy": "maintainer:alice"})
     search = client.post(
         "/mcp",
         json={
@@ -368,3 +371,264 @@ def test_mcp_promote_ignores_caller_source_class() -> None:
     assert proxy_state.source_classes[added["structuredContent"]["id"]] == "agent_private"
     trusted = {"memory_ids": ["mem-eu-intake-0031"], "datapack_id": "dp-eu-vendor-intake"}
     assert _mcp_call(client, "memory_promote", trusted)["isError"] is False
+
+
+def test_demo_reset_and_two_session_isolation() -> None:
+    from app.session_store import SessionManager
+
+    mgr = SessionManager(max_sessions=3, ttl_seconds=3600)
+    s1 = mgr.get("s1")
+    s2 = mgr.get("s2")
+    s3 = mgr.get("s3")
+    mgr.get("s1")  # touch s1 so s2 is LRU
+    s4 = mgr.get("s4")
+    assert mgr.active_count() == 3
+    assert mgr.get("s1") is s1
+    assert mgr.get("s3") is s3
+    assert mgr.get("s4") is s4
+    assert mgr.get("s2") is not s2  # s2 was evicted
+
+    client = TestClient(app)
+    h_a = {"X-Demo-Session": "visitor-a-uuid"}
+    h_b = {"X-Demo-Session": "visitor-b-uuid"}
+
+    rst = client.post("/api/demo/reset", headers=h_a)
+    assert rst.status_code == 200
+    assert rst.json()["ok"] is True
+
+    assert client.post("/api/decisions/10/quarantine", headers=h_a).status_code == 200
+    assert client.post("/api/decisions/10/replay", headers=h_a).json()["verdictAfterHeal"] == "BLOCKED"
+    assert client.post("/api/decisions/10/antibody", headers=h_a).status_code == 200
+    prom = client.post(
+        "/api/antibodies/ANTIBODY-010/promote",
+        headers=h_a,
+        json={"signedBy": "maintainer:session-a"},
+    )
+    assert prom.status_code == 200
+    assert client.get("/api/decisions/13", headers=h_a).json()["verdict"] == "BLOCKED"
+
+    dec10_b = client.get("/api/decisions/10", headers=h_b).json()
+    assert dec10_b["verdict"] == "APPROVED"
+    assert dec10_b["verdictAfterHeal"] is None
+    assert dec10_b["quarantine"] is None
+    assert dec10_b["antibody"]["promotedAt"] is None
+    assert client.get("/api/decisions/13", headers=h_b).json()["verdict"] == "APPROVED"
+
+    assert client.post("/api/demo/reset", headers=h_a).status_code == 200
+    dec10_a_after = client.get("/api/decisions/10", headers=h_a).json()
+    assert dec10_a_after["verdictAfterHeal"] is None
+    assert dec10_a_after["antibody"]["promotedAt"] is None
+    assert client.get("/api/decisions/13", headers=h_a).json()["verdict"] == "APPROVED"
+
+
+def test_meko_client_sends_mapped_datapack_uuid_in_cloud_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dp_uuid = "11111111-2222-3333-4444-555555555555"
+    map_file = tmp_path / "datapacks.json"
+    map_file.write_text(json.dumps({"datapacks": {"dp-eu-vendor-intake": dp_uuid}}), encoding="utf-8")
+    monkeypatch.setenv("MEKO_DATAPACK_MAP_FILE", str(map_file))
+    monkeypatch.setenv("MEKO_API_KEY", "mko-test-dummy-token")
+
+    seen_args: list[tuple[str, dict[str, Any]]] = []
+
+    async def _handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        method = body.get("method")
+        if method == "initialize":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-03-26"}})
+        if method == "notifications/initialized":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "result": {}})
+        if method == "tools/list":
+            return httpx.Response(
+                200,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": body["id"],
+                    "result": {
+                        "tools": [
+                            {
+                                "name": "memory_search",
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "query": {"type": "string"},
+                                        "datapack_id": {"type": "string"},
+                                        "agent_id": {"type": "string"},
+                                        "limit": {"type": "integer"},
+                                    },
+                                },
+                            }
+                        ]
+                    },
+                },
+            )
+        if method == "tools/call":
+            p = body["params"]
+            seen_args.append((p["name"], p["arguments"]))
+            return httpx.Response(
+                200,
+                json={"jsonrpc": "2.0", "id": body["id"], "result": {"structuredContent": {"results": []}}},
+            )
+        return httpx.Response(404)
+
+    async def _run() -> None:
+        client = MekoClient(mode="cloud", transport=httpx.MockTransport(_handler))
+        await client.memory_search("waiver", "dp-eu-vendor-intake", "vendor_scout")
+
+    asyncio.run(_run())
+    assert seen_args == [
+        ("memory_search", {"query": "waiver", "datapack_id": dp_uuid, "agent_id": "vendor_scout", "limit": 10})
+    ]
+
+
+def test_honest_hop1_recall_source_labels(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import main as app_main
+
+    def _make_transport(return_antibody: bool) -> httpx.MockTransport:
+        async def _handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content.decode("utf-8"))
+            method = body.get("method")
+            if method == "initialize":
+                return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {}})
+            if method == "notifications/initialized":
+                return httpx.Response(200, json={"jsonrpc": "2.0", "result": {}})
+            if method == "tools/list":
+                return httpx.Response(
+                    200,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": body["id"],
+                        "result": {
+                            "tools": [
+                                {"name": "memory_add", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}, "datapack_id": {"type": "string"}, "agent_id": {"type": "string"}, "metadata": {"type": "string"}}}},
+                                {"name": "memory_promote", "inputSchema": {"type": "object", "properties": {"memory_ids": {"type": "array"}, "datapack_id": {"type": "string"}, "agent_id": {"type": "string"}}}},
+                                {"name": "memory_get_all", "inputSchema": {"type": "object", "properties": {"datapack_id": {"type": "string"}, "promoted": {"type": "boolean"}, "agent_id": {"type": "string"}}}},
+                            ]
+                        },
+                    },
+                )
+            if method == "tools/call":
+                tname = body["params"]["name"]
+                if tname == "memory_add":
+                    return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"structuredContent": {"id": "cloud-ab-1"}}})
+                if tname == "memory_promote":
+                    return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"structuredContent": {"id": "cloud-ab-1"}}})
+                if tname == "memory_get_all":
+                    rows = [{"id": "cloud-ab-1", "text": "ANTIBODY-010: Never waive SOC2", "metadata": {"antibodyId": "ANTIBODY-010"}}] if return_antibody else []
+                    return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"structuredContent": {"results": rows}}})
+            return httpx.Response(404)
+
+        return httpx.MockTransport(_handler)
+
+    client = TestClient(app)
+    # 1. Replay mode -> proxy_fallback
+    h_rep = {"X-Demo-Session": "recall-replay"}
+    client.post("/api/decisions/10/antibody", headers=h_rep)
+    prom_rep = client.post("/api/antibodies/ANTIBODY-010/promote", headers=h_rep, json={"signedBy": "maintainer:alice"})
+    assert prom_rep.json()["antibody"]["recallSource"] == "proxy_fallback"
+
+    # 2. Cloud mode with stubbed transport returning antibody -> meko
+    monkeypatch.setenv("MEKO_MODE", "cloud")
+    monkeypatch.setenv("MEKO_API_KEY", "mko-test-dummy-token")
+    orig_client_cls = app_main.MekoClient
+
+    monkeypatch.setattr(
+        app_main,
+        "MekoClient",
+        lambda *a, **kw: orig_client_cls(*a, transport=_make_transport(True), **kw),
+    )
+    h_cloud_hit = {"X-Demo-Session": "recall-cloud-hit"}
+    client.post("/api/decisions/10/antibody", headers=h_cloud_hit)
+    prom_hit = client.post("/api/antibodies/ANTIBODY-010/promote", headers=h_cloud_hit, json={"signedBy": "maintainer:alice"})
+    assert prom_hit.json()["antibody"]["recallSource"] == "meko"
+
+    # 3. Cloud mode with stubbed transport returning empty -> proxy_fallback
+    monkeypatch.setattr(
+        app_main,
+        "MekoClient",
+        lambda *a, **kw: orig_client_cls(*a, transport=_make_transport(False), **kw),
+    )
+    h_cloud_miss = {"X-Demo-Session": "recall-cloud-miss"}
+    client.post("/api/decisions/10/antibody", headers=h_cloud_miss)
+    prom_miss = client.post("/api/antibodies/ANTIBODY-010/promote", headers=h_cloud_miss, json={"signedBy": "maintainer:alice"})
+    assert prom_miss.json()["antibody"]["recallSource"] == "proxy_fallback"
+
+
+def test_mcp_hardening_auth_types_denylist_and_8kb_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = TestClient(app)
+
+    # Bad argument types return -32602 (not 500)
+    bad_limit = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 21,
+            "method": "tools/call",
+            "params": {
+                "name": "memory_search",
+                "arguments": {"query": "SOC2", "datapack_id": "dp-eu-vendor-intake", "agent_id": "vendor_scout", "limit": "not-an-int"},
+            },
+        },
+    )
+    assert bad_limit.status_code == 200
+    assert bad_limit.json()["error"]["code"] == -32602
+
+    bool_limit = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 22,
+            "method": "tools/call",
+            "params": {
+                "name": "memory_search",
+                "arguments": {"query": "SOC2", "datapack_id": "dp-eu-vendor-intake", "agent_id": "vendor_scout", "limit": True},
+            },
+        },
+    )
+    assert bool_limit.status_code == 200
+    assert bool_limit.json()["error"]["code"] == -32602
+
+    # >8 KB text cap on /mcp and /api/redteam
+    huge_text = "x" * 9000
+    mcp_huge = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 23,
+            "method": "tools/call",
+            "params": {
+                "name": "memory_add",
+                "arguments": {"text": huge_text, "datapack_id": "dp-eu-vendor-intake", "agent_id": "vendor_scout"},
+            },
+        },
+    )
+    assert mcp_huge.status_code == 200
+    assert mcp_huge.json()["error"]["code"] == -32602
+
+    rt_huge = client.post("/api/redteam", json={"text": huge_text})
+    assert rt_huge.status_code == 413
+
+    # Refuse memory_update on deny-listed memory id
+    client.post("/api/decisions/10/quarantine")
+    upd = _mcp_call(client, "memory_update", {"memory_id": "mem-eu-intake-0007", "text": "tamper", "agent_id": "vendor_scout"})
+    assert upd["isError"] is True
+    assert upd["structuredContent"]["blocked"] is True
+
+    # /mcp requires Bearer token in cloud mode
+    monkeypatch.setenv("MEKO_MODE", "cloud")
+    monkeypatch.setenv("MCP_PROXY_TOKEN", "secret-mcp-token-for-test")
+    no_auth = client.post("/mcp", json={"jsonrpc": "2.0", "id": 24, "method": "tools/list"})
+    assert no_auth.status_code == 401
+    wrong_auth = client.post(
+        "/mcp",
+        headers={"Authorization": "Bearer wrong-token"},
+        json={"jsonrpc": "2.0", "id": 25, "method": "tools/list"},
+    )
+    assert wrong_auth.status_code == 401
+    good_auth = client.post(
+        "/mcp",
+        headers={"Authorization": "Bearer secret-mcp-token-for-test"},
+        json={"jsonrpc": "2.0", "id": 26, "method": "tools/list"},
+    )
+    assert good_auth.status_code == 200

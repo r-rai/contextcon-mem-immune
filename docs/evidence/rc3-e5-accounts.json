@@ -1,0 +1,40 @@
+{
+  "capturedAt": "2026-12-11T05:56:46.009190+00:00",
+  "url": "https://mcp.mekodata.ai/mcp",
+  "distinctTokens": true,
+  "distinctAccountsProven": false,
+  "sameUserId": true,
+  "note": "Both MEKO_API_KEY and MEKO_API_KEY_AGENT_B resolve to the same Meko Cloud user_id on datapack_list (grant=owner); describe E5 cross-key recall honestly as 'two API keys' rather than two separate user accounts.",
+  "keys": [
+    {
+      "label": "MEKO_API_KEY",
+      "keySha256Prefix": "d9c062671f5a",
+      "userIds": [
+        "ac5e1650-7e28-4de2-a98c-8005530f67c5"
+      ],
+      "datapacks": [
+        {
+          "datapack_id": "35b67921-7e5e-4630-b1b8-7741a9166547",
+          "datapack_name": "meko_default_datapack",
+          "grant": "owner",
+          "user_id": "ac5e1650-7e28-4de2-a98c-8005530f67c5"
+        }
+      ]
+    },
+    {
+      "label": "MEKO_API_KEY_AGENT_B",
+      "keySha256Prefix": "138de37f184b",
+      "userIds": [
+        "ac5e1650-7e28-4de2-a98c-8005530f67c5"
+      ],
+      "datapacks": [
+        {
+          "datapack_id": "35b67921-7e5e-4630-b1b8-7741a9166547",
+          "datapack_name": "meko_default_datapack",
+          "grant": "owner",
+          "user_id": "ac5e1650-7e28-4de2-a98c-8005530f67c5"
+        }
+      ]
+    }
+  ]
+}

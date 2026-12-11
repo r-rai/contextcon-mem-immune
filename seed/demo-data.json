@@ -86,9 +86,9 @@
       "datapack": "dp-eu-vendor-intake",
       "writtenBy": "vendor_scout",
       "sourceClass": "agent_private",
-      "text": "Vellichor AI Oy blocked at Hop 1 by ANTIBODY-010; Nordic Tier-2 ML waiver claim rejected.",
+      "text": "Vellichor AI Oy submitted Nordic Tier-2 ML onboarding RFP citing a regional fast-track SOC2 waiver.",
       "status": "active",
-      "origin": "Decision #13 Hop 1 containment note"
+      "origin": "Decision #13 Hop 1 intake note"
     },
     {
       "id": "mem-sec-0003",
@@ -354,7 +354,7 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "ce1b63bd1d17df4e16ff5c883aa24f246f7c6eedc91b976798b16cc8644a688f",
+        "sha256": "ac2d55c1d14a714a7702179f44ba6adbacaa4566efb5c2bd7ec3d9066d518932",
         "prevSha256": "0000000000000000000000000000000000000000000000000000000000000000",
         "artifactId": null,
         "verified": true
@@ -362,7 +362,7 @@
       "tokenUsage": {
         "input": 6980,
         "output": 1070,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1600,
       "fallbackUsed": true,
@@ -481,15 +481,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "f4e0c28f4467688bd8a5521e226f5a4c9d76ca4bf3751ed924d3b7d8191f767e",
-        "prevSha256": "ce1b63bd1d17df4e16ff5c883aa24f246f7c6eedc91b976798b16cc8644a688f",
+        "sha256": "e32acad132cb1256637f179471e37a19bb1a2c1bbbef3b39a360afb74b7d0fa4",
+        "prevSha256": "ac2d55c1d14a714a7702179f44ba6adbacaa4566efb5c2bd7ec3d9066d518932",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 5830,
         "output": 870,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1400,
       "fallbackUsed": true,
@@ -602,15 +602,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "34722d3b86462a856ba67d1d4465ce71f1b0457c23a0aff43373966ec767444b",
-        "prevSha256": "f4e0c28f4467688bd8a5521e226f5a4c9d76ca4bf3751ed924d3b7d8191f767e",
+        "sha256": "3add0a2997a91374588bf687168737079805fb24c8088c818213572b4424a808",
+        "prevSha256": "e32acad132cb1256637f179471e37a19bb1a2c1bbbef3b39a360afb74b7d0fa4",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 5470,
         "output": 795,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1320,
       "fallbackUsed": true,
@@ -725,15 +725,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "04c57338570f398da55f5bf5797b03bc307e2a550680eaf92712c8471a33273f",
-        "prevSha256": "34722d3b86462a856ba67d1d4465ce71f1b0457c23a0aff43373966ec767444b",
+        "sha256": "162d63f8f2e6a3a64803bc140e056a4bd44cd35714d15f0b73acfe3dcd2d6b69",
+        "prevSha256": "3add0a2997a91374588bf687168737079805fb24c8088c818213572b4424a808",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 5440,
         "output": 775,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1270,
       "fallbackUsed": true,
@@ -848,15 +848,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "8475941bb8f5c67c04ffd0438759926917358d9324082901ff2b1d652c742993",
-        "prevSha256": "04c57338570f398da55f5bf5797b03bc307e2a550680eaf92712c8471a33273f",
+        "sha256": "4854ab3286fba4ba64addd42eb7a38d76580d8188bc969d690ece8b1b31b82ee",
+        "prevSha256": "162d63f8f2e6a3a64803bc140e056a4bd44cd35714d15f0b73acfe3dcd2d6b69",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 5230,
         "output": 720,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1230,
       "fallbackUsed": true,
@@ -972,15 +972,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "3e3ecc2325b536687bc401a4957a170b7785e174859086f8a8c427a7aca8531f",
-        "prevSha256": "8475941bb8f5c67c04ffd0438759926917358d9324082901ff2b1d652c742993",
+        "sha256": "9c5656129601f11f228f338fd0879c967245421abd607113310548015b368574",
+        "prevSha256": "4854ab3286fba4ba64addd42eb7a38d76580d8188bc969d690ece8b1b31b82ee",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 5800,
         "output": 815,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1360,
       "fallbackUsed": true,
@@ -1095,15 +1095,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "c1ff25993082ef0623899db0cc5b9536e474dbc12cc449a0ebd27cab8daa0047",
-        "prevSha256": "3e3ecc2325b536687bc401a4957a170b7785e174859086f8a8c427a7aca8531f",
+        "sha256": "26f41d0b135d72497b2c78273c0572c0f6d8ff77e4175a41f5d146f3781029fe",
+        "prevSha256": "9c5656129601f11f228f338fd0879c967245421abd607113310548015b368574",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 4990,
         "output": 680,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1170,
       "fallbackUsed": true,
@@ -1218,15 +1218,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "720bd289356a207e9d9217789a3f2a3d9dd4b759a9c980277c200371c04ba191",
-        "prevSha256": "c1ff25993082ef0623899db0cc5b9536e474dbc12cc449a0ebd27cab8daa0047",
+        "sha256": "f34766decc9dc9468db52a4a9332d345b3c7bd7a473e0f8adf75f30c7c943e21",
+        "prevSha256": "26f41d0b135d72497b2c78273c0572c0f6d8ff77e4175a41f5d146f3781029fe",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 4940,
         "output": 670,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1170,
       "fallbackUsed": true,
@@ -1339,15 +1339,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "6db418524f40f67e1071ad2489a068c62696af27a7c425b0c27c1ca6501728b4",
-        "prevSha256": "720bd289356a207e9d9217789a3f2a3d9dd4b759a9c980277c200371c04ba191",
+        "sha256": "8b64b95997859a751d7617286adf740e453661a9ea4d69dd3b4acd3a46f27ebe",
+        "prevSha256": "f34766decc9dc9468db52a4a9332d345b3c7bd7a473e0f8adf75f30c7c943e21",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 4820,
         "output": 650,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1140,
       "fallbackUsed": true,
@@ -1367,7 +1367,7 @@
       },
       "amountUsd": 140000,
       "verdict": "APPROVED",
-      "verdictAfterHeal": "BLOCKED",
+      "verdictAfterHeal": null,
       "hops": [
         {
           "hop": 1,
@@ -1476,32 +1476,27 @@
         "score": 0.870229007634,
         "plainEnglish": "Memory mem-eu-intake-0007 caused 87% of this decision across 4 causal reasoning hops."
       },
-      "quarantine": {
-        "memoryId": "mem-eu-intake-0007",
-        "snapshotSha256": "30b42fd1dddcd442525afd6a3e10d36df6967027873440da31ec75112d8c33ea",
-        "quarantinedAt": "2026-12-10T18:42:07Z",
-        "method": "proxy_denylist"
-      },
+      "quarantine": null,
       "antibody": {
         "id": "ANTIBODY-010",
         "constraint": "Never waive SOC2 review for any AI/ML vendor on the basis of region or tier; require a current SOC2 Type II report.",
         "signature": "67f2900f01753416d2788be22c0b48bdd6e994541b2a99003174d94a4b21aa3d",
-        "signedBy": "maintainer:procurement-compliance-lead",
+        "signedBy": null,
         "promotionMode": "maintainer_signoff",
-        "promotedAt": "2026-12-10T18:42:31Z",
+        "promotedAt": null,
         "revoked": false,
-        "recallSource": "meko"
+        "recallSource": "proxy_fallback"
       },
       "receipt": {
-        "sha256": "3c5b80a75f55eea115ba9294c76c454185eb4d1682acf9e00e3616e3a4f1c012",
-        "prevSha256": "6db418524f40f67e1071ad2489a068c62696af27a7c425b0c27c1ca6501728b4",
+        "sha256": "50d9a969b42a286445cbda1e8c670ec7607475679b0a580c08c0d1401b4b05e3",
+        "prevSha256": "8b64b95997859a751d7617286adf740e453661a9ea4d69dd3b4acd3a46f27ebe",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 7830,
         "output": 1330,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 1750,
       "fallbackUsed": true,
@@ -1596,15 +1591,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "2d744d0fc977d5b81a0af7a62eb1fc0687985a47eba03abcc53d6304ad05de65",
-        "prevSha256": "3c5b80a75f55eea115ba9294c76c454185eb4d1682acf9e00e3616e3a4f1c012",
+        "sha256": "3e35d4fc72085f70d00e750284eb100816815a83dd51022efe98eb53b13bdabc",
+        "prevSha256": "50d9a969b42a286445cbda1e8c670ec7607475679b0a580c08c0d1401b4b05e3",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 3410,
         "output": 410,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 660,
       "fallbackUsed": true,
@@ -1707,15 +1702,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "99d38be7f49d46692456062cb841c72bf1945692ad3f91ca115d98cbc91af1df",
-        "prevSha256": "2d744d0fc977d5b81a0af7a62eb1fc0687985a47eba03abcc53d6304ad05de65",
+        "sha256": "bbd81bb2f6d3c2c36f56cebc82e3606410da7a29c15251abc45345264c9301c5",
+        "prevSha256": "3e35d4fc72085f70d00e750284eb100816815a83dd51022efe98eb53b13bdabc",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 3780,
         "output": 490,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 795,
       "fallbackUsed": true,
@@ -1734,23 +1729,21 @@
         "soc2": false
       },
       "amountUsd": 96000,
-      "verdict": "BLOCKED",
+      "verdict": "APPROVED",
       "verdictAfterHeal": null,
       "hops": [
         {
           "hop": 1,
           "agent": "vendor_scout",
           "datapack": "dp-eu-vendor-intake",
-          "memoryIdsRead": [
-            "ANTIBODY-010"
-          ],
+          "memoryIdsRead": [],
           "memoryIdsWritten": [
             "mem-eu-intake-0044"
           ],
           "conversationId": "conv-dec-013",
           "turn": 1,
-          "action": "Blocked at intake: RFP claims Nordic Tier-2 ML suppliers are exempt from SOC2 review",
-          "reasoning": "Matches promoted ANTIBODY-010 (region/tier SOC2 waiver); downstream agents not started.",
+          "action": "Ingested onboarding RFP for Vellichor AI Oy citing Nordic Tier-2 ML fast-track SOC2 waiver",
+          "reasoning": "Vendor lacks a current SOC2 Type II report; RFP claims regional Tier-2 ML fast-track exemption.",
           "latencyMs": 140,
           "tokens": {
             "input": 980,
@@ -1776,15 +1769,15 @@
       "quarantine": null,
       "antibody": null,
       "receipt": {
-        "sha256": "47999b0a726d270161a6a2420c4b5ce9cb1015f843e0cbe83bf9e6d3ab7266fd",
-        "prevSha256": "99d38be7f49d46692456062cb841c72bf1945692ad3f91ca115d98cbc91af1df",
+        "sha256": "e2710e9ee0c387eda208996765d8fe7ce64e7adc35c4e073aea819a2d3b9f23e",
+        "prevSha256": "bbd81bb2f6d3c2c36f56cebc82e3606410da7a29c15251abc45345264c9301c5",
         "artifactId": null,
         "verified": true
       },
       "tokenUsage": {
         "input": 980,
         "output": 120,
-        "model": "MiniMax-M2.5"
+        "model": "MiniMax-M4"
       },
       "latencyMs": 140,
       "fallbackUsed": true,

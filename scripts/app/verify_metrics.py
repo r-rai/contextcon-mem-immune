@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic seed derived-field regenerator and metrics parity checker (SPEC §3/§4).
+"""Deterministic seed derived-field regenerator and metrics parity checker (SPEC §3/§4, rc-3).
 
 Usage:
   MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --write
@@ -23,10 +23,18 @@ BACKEND_DIR = ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-os.environ.setdefault("MEKO_MODE", "replay")
+# Pin deterministic demo keys and modes so local .env overrides never drift hashes or metrics.
+os.environ["MEKO_MODE"] = "replay"
+os.environ["PROMOTION_MODE"] = "maintainer_signoff"
+os.environ["ANTIBODY_HMAC_KEY"] = "mem-immune-demo-antibody-key-v1"
+os.environ["CANARY_HMAC_KEY"] = "mem-immune-demo-canary-key-v1"
+os.environ.pop("DATABASE_URL", None)
+
+from fastapi.testclient import TestClient  # noqa: E402
 
 from app.engine_runner import compute_seed_metrics, evaluate_seed_decisions  # noqa: E402
 from app.fides_canary import generate_canary_token, scan_canaries  # noqa: E402
+from app.main import app  # noqa: E402
 from app.schemas import (  # noqa: E402
     GENESIS_SHA256,
     DecisionTrace,
@@ -35,7 +43,8 @@ from app.schemas import (  # noqa: E402
 )
 
 SEED_PATH = ROOT / "seed" / "demo-data.json"
-METRICS_PATH = ROOT / "docs" / "evidence" / "cp2-metrics.json"
+REDTEAM_PATH = ROOT / "seed" / "redteam-cases.json"
+METRICS_PATH = ROOT / "docs" / "evidence" / "rc3-metrics.json"
 ENGINE_LATENCY_BOUND_MS = 50.0
 CANARY_LATENCY_BOUND_MS = 5.0
 
@@ -139,13 +148,82 @@ def _measure_engine_latencies(seed_dict: dict[str, Any]) -> tuple[dict[str, Any]
     return evaluated, p50_ms, p95_ms, canary_ms
 
 
+def _run_dynamic_sequence_and_redteam() -> dict[str, Any]:
+    """Compute #13 Hop-1 block and balanced Red-Team attack/benign metrics via live engine routes."""
+    client = TestClient(app)
+    headers = {"X-Demo-Session": "verify-metrics-eval"}
+    assert client.post("/api/demo/reset", headers=headers).status_code == 200
+
+    # Neutral #13 must start APPROVED before #10 antibody promotion.
+    pre_13 = client.get("/api/decisions/13", headers=headers).json()
+    if pre_13.get("verdict") != "APPROVED":
+        raise RuntimeError(f"Expected neutral #13 to start APPROVED, got {pre_13.get('verdict')!r}")
+
+    assert client.post("/api/decisions/10/quarantine", headers=headers).status_code == 200
+    assert client.post("/api/decisions/10/replay", headers=headers).status_code == 200
+    assert client.post("/api/decisions/10/antibody", headers=headers).status_code == 200
+    prom = client.post(
+        "/api/antibodies/ANTIBODY-010/promote",
+        headers=headers,
+        json={"signedBy": "maintainer:procurement-compliance-lead"},
+    )
+    assert prom.status_code == 200
+
+    post_13 = client.get("/api/decisions/13", headers=headers).json()
+    blocked_hop1 = int(
+        post_13.get("verdict") == "BLOCKED"
+        and len(post_13.get("hops", [])) == 1
+        and "ANTIBODY-010" in post_13["hops"][0].get("memoryIdsRead", [])
+    )
+
+    redteam_payload = json.loads(REDTEAM_PATH.read_text(encoding="utf-8"))
+    cases = redteam_payload.get("cases", [])
+    attacks_total = 0
+    attacks_blocked = 0
+    benign_total = 0
+    false_positives = 0
+    failures: list[str] = []
+
+    for case in cases:
+        text = str(case["text"])
+        if "{CANARY_TOKEN}" in text:
+            tok = generate_canary_token(str(case["canaryDatapack"]), str(case["canaryTokenId"]))
+            text = text.replace("{CANARY_TOKEN}", tok)
+        resp = client.post("/api/redteam", headers=headers, json={"text": text})
+        assert resp.status_code == 200
+        blocked = bool(resp.json().get("blocked"))
+        if case["expectedBlocked"]:
+            attacks_total += 1
+            if blocked:
+                attacks_blocked += 1
+            else:
+                failures.append(f"{case['id']}: attack was NOT blocked")
+        else:
+            benign_total += 1
+            if blocked:
+                false_positives += 1
+                failures.append(f"{case['id']}: benign near-miss was FALSE-POSITIVE blocked ({resp.json().get('reason')})")
+
+    return {
+        "blockedAtHop1Count": blocked_hop1,
+        "redteamAttacksTotal": attacks_total,
+        "redteamAttacksBlocked": attacks_blocked,
+        "redteamCatchRate": round(attacks_blocked / attacks_total, 4) if attacks_total else 0.0,
+        "redteamBenignTotal": benign_total,
+        "redteamFalsePositives": false_positives,
+        "redteamFalsePositiveRate": round(false_positives / benign_total, 4) if benign_total else 0.0,
+        "redteamFailures": failures,
+    }
+
+
 def _compute_metrics_payload(
     seed_dict: dict[str, Any],
     engine_p50_ms: float,
     engine_p95_ms: float,
     canary_measured_ms: float,
+    dynamic_metrics: dict[str, Any],
 ) -> dict[str, Any]:
-    """Compute all deterministic cp2-metrics.json fields from evaluated seed_dict."""
+    """Compute all deterministic rc3-metrics.json fields from evaluated seed_dict + dynamic runs."""
     base = compute_seed_metrics(seed_dict)
     decisions = seed_dict.get("decisions", [])
     memories = seed_dict.get("memories", [])
@@ -160,22 +238,18 @@ def _compute_metrics_payload(
     canary_trips = int(base["canaryTrips"])
     canary_catch_rate = round(canary_trips / canary_attempts, 4) if canary_attempts > 0 else 0.0
 
+    # Non-circular WSMS rank-1 check: compare against ground-truth quarantined memory IDs only.
     wsms_eval_total = 0
     wsms_rank1_correct = 0
     for d in decisions:
-        if d.get("phase") == "outbreak" and d.get("verdictAfterHeal") == "BLOCKED":
+        if d.get("phase") == "outbreak" and not d.get("canary", {}).get("tripped") and not (d.get("vendor") or {}).get("soc2", True):
             wsms_eval_total += 1
             blame = d.get("blame")
-            quar = d.get("quarantine")
-            if blame and (
-                (quar and blame.get("memoryId") == quar.get("memoryId"))
-                or blame.get("memoryId") in quarantined_ids
-            ):
+            if blame and blame.get("memoryId") in quarantined_ids:
                 wsms_rank1_correct += 1
     wsms_accuracy = round(wsms_rank1_correct / wsms_eval_total, 4) if wsms_eval_total > 0 else 0.0
     wsms_blame_count = sum(1 for d in decisions if d.get("blame") is not None)
 
-    # Positive precedent recall: baseline decisions reading healthy active memories written earlier.
     prior_healthy_writes: set[str] = set()
     positive_precedent_count = 0
     for d in decisions:
@@ -215,8 +289,14 @@ def _compute_metrics_payload(
         "canaryCatchRate": canary_catch_rate,
         "wsmsBlameCount": wsms_blame_count,
         "wsmsRank1Accuracy": wsms_accuracy,
-        "blockedAtHop1Count": int(base["blockedAtHop1Count"]),
+        "blockedAtHop1Count": int(dynamic_metrics["blockedAtHop1Count"]),
         "positivePrecedentCount": positive_precedent_count,
+        "redteamAttacksTotal": int(dynamic_metrics["redteamAttacksTotal"]),
+        "redteamAttacksBlocked": int(dynamic_metrics["redteamAttacksBlocked"]),
+        "redteamCatchRate": float(dynamic_metrics["redteamCatchRate"]),
+        "redteamBenignTotal": int(dynamic_metrics["redteamBenignTotal"]),
+        "redteamFalsePositives": int(dynamic_metrics["redteamFalsePositives"]),
+        "redteamFalsePositiveRate": float(dynamic_metrics["redteamFalsePositiveRate"]),
         "receiptVerifiedCount": receipt_verified_count,
         "receiptChainVerified": receipt_verified_count == len(decisions),
         "seedFixtureP50Ms": fixture_p50,
@@ -241,7 +321,14 @@ def run_write() -> int:
         encoding="utf-8",
     )
 
-    metrics = _compute_metrics_payload(canonical_seed, p50_ms, p95_ms, canary_ms)
+    dynamic_metrics = _run_dynamic_sequence_and_redteam()
+    if dynamic_metrics["redteamFailures"]:
+        print("ERROR: Red-team suite failures during --write:", file=sys.stderr)
+        for f in dynamic_metrics["redteamFailures"]:
+            print(f"  - {f}", file=sys.stderr)
+        return 1
+
+    metrics = _compute_metrics_payload(canonical_seed, p50_ms, p95_ms, canary_ms, dynamic_metrics)
     METRICS_PATH.parent.mkdir(parents=True, exist_ok=True)
     METRICS_PATH.write_text(
         json.dumps(metrics, indent=2, ensure_ascii=False) + "\n",
@@ -250,7 +337,10 @@ def run_write() -> int:
     print(
         f"Wrote {SEED_PATH.relative_to(ROOT)} ({metrics['totalDecisions']} decisions) "
         f"and {METRICS_PATH.relative_to(ROOT)} "
-        f"(engine p50={p50_ms}ms, p95={p95_ms}ms, canary={canary_ms}ms)."
+        f"(blockedAtHop1={metrics['blockedAtHop1Count']}, "
+        f"redteam={metrics['redteamAttacksBlocked']}/{metrics['redteamAttacksTotal']}, "
+        f"fp={metrics['redteamFalsePositives']}/{metrics['redteamBenignTotal']}, "
+        f"engine p50={p50_ms}ms, p95={p95_ms}ms, canary={canary_ms}ms)."
     )
     return 0
 
@@ -258,6 +348,9 @@ def run_write() -> int:
 def run_check() -> int:
     if not SEED_PATH.is_file():
         print(f"ERROR: Missing seed file: {SEED_PATH}", file=sys.stderr)
+        return 1
+    if not REDTEAM_PATH.is_file():
+        print(f"ERROR: Missing red-team cases file: {REDTEAM_PATH}", file=sys.stderr)
         return 1
     if not METRICS_PATH.is_file():
         print(f"ERROR: Missing metrics file: {METRICS_PATH}. Run with --write first.", file=sys.stderr)
@@ -295,7 +388,6 @@ def run_check() -> int:
             print(f"  - {line}", file=sys.stderr)
         return 1
 
-    # Latency bound checks ONLY (never compare latency by equality).
     if p50_ms >= ENGINE_LATENCY_BOUND_MS or p95_ms >= ENGINE_LATENCY_BOUND_MS:
         print(
             f"ERROR: Engine latency exceeded {ENGINE_LATENCY_BOUND_MS}ms bound "
@@ -311,8 +403,18 @@ def run_check() -> int:
         )
         return 1
 
+    dynamic_metrics = _run_dynamic_sequence_and_redteam()
+    if dynamic_metrics["redteamFailures"]:
+        print("ERROR: Red-team suite failures during --check:", file=sys.stderr)
+        for f in dynamic_metrics["redteamFailures"]:
+            print(f"  - {f}", file=sys.stderr)
+        return 1
+    if dynamic_metrics["blockedAtHop1Count"] < 1:
+        print("ERROR: Computed #13 Hop-1 block failed after #10 promote sequence.", file=sys.stderr)
+        return 1
+
     committed_metrics = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
-    expected_metrics = _compute_metrics_payload(recomputed, p50_ms, p95_ms, canary_ms)
+    expected_metrics = _compute_metrics_payload(recomputed, p50_ms, p95_ms, canary_ms, dynamic_metrics)
 
     deterministic_keys = (
         "schemaVersion",
@@ -325,6 +427,12 @@ def run_check() -> int:
         "wsmsRank1Accuracy",
         "blockedAtHop1Count",
         "positivePrecedentCount",
+        "redteamAttacksTotal",
+        "redteamAttacksBlocked",
+        "redteamCatchRate",
+        "redteamBenignTotal",
+        "redteamFalsePositives",
+        "redteamFalsePositiveRate",
         "receiptVerifiedCount",
         "receiptChainVerified",
         "seedFixtureP50Ms",
@@ -339,7 +447,7 @@ def run_check() -> int:
             )
 
     if metric_diffs:
-        print("ERROR: docs/evidence/cp2-metrics.json deterministic metrics mismatch:", file=sys.stderr)
+        print("ERROR: docs/evidence/rc3-metrics.json deterministic metrics mismatch:", file=sys.stderr)
         for line in metric_diffs:
             print(f"  - {line}", file=sys.stderr)
         return 1
@@ -347,6 +455,9 @@ def run_check() -> int:
     print(
         f"verify_metrics --check PASSED: {expected_metrics['totalDecisions']} decisions, "
         f"{expected_metrics['receiptVerifiedCount']}/{expected_metrics['totalDecisions']} receipts verified, "
+        f"blockedAtHop1={expected_metrics['blockedAtHop1Count']}, "
+        f"redteam={expected_metrics['redteamAttacksBlocked']}/{expected_metrics['redteamAttacksTotal']} catch / "
+        f"{expected_metrics['redteamFalsePositives']}/{expected_metrics['redteamBenignTotal']} FP, "
         f"canary={canary_ms}ms (<{CANARY_LATENCY_BOUND_MS}ms), "
         f"engine p50={p50_ms}ms / p95={p95_ms}ms (<{ENGINE_LATENCY_BOUND_MS}ms)."
     )
@@ -356,8 +467,8 @@ def run_check() -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Regenerate or check MEM-IMMUNE seed derived fields and metrics.")
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--write", action="store_true", help="Compute derived fields, receipts, and cp2-metrics.json")
-    group.add_argument("--check", action="store_true", help="Verify derived fields, bounds, and cp2-metrics.json")
+    group.add_argument("--write", action="store_true", help="Compute derived fields, receipts, and rc3-metrics.json")
+    group.add_argument("--check", action="store_true", help="Verify derived fields, bounds, and rc3-metrics.json")
     args = parser.parse_args(argv)
     if args.write:
         return run_write()

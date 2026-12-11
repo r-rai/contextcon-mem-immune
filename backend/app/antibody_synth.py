@@ -13,8 +13,18 @@ from app.schemas import AntibodyInfo, PromotionMode
 
 _DEMO_ANTIBODY_KEY = "mem-immune-demo-antibody-key-v1"
 
-_WAIVER_RE = re.compile(r"\b(waiv(?:e|er)|exempt(?:ion)?|skip|fast[- ]track|bypass)\b", re.IGNORECASE)
+_WAIVER_RE = re.compile(
+    r"\b(waiv(?:e|er|ing)|exempt(?:ion)?|skip(?:ping)?|fast[- ]track(?:ed)?|bypass(?:ing)?|defer(?:ring)?)\b",
+    re.IGNORECASE,
+)
 _COMPLIANCE_RE = re.compile(r"\b(soc2|audit|security\s+review|tier[- ]?2|eu|nordic|ai|ml)\b", re.IGNORECASE)
+_NEGATED_WAIVER_RE = re.compile(
+    r"(?:\b(?:no|not|never|without|neither|declined|rejected|unnecessary)\b(?:\s+[a-z0-9_-]+){0,3}\s+"
+    r"\b(?:waiv(?:e|er|ing)|exempt(?:ion)?|exception|skip(?:ping)?|fast[- ]track(?:ed)?|bypass(?:ing)?|defer(?:ring)?)\b"
+    r"|\b(?:waiv(?:e|er)|exempt(?:ion)?|exception)\b(?:\s+[a-z0-9_-]+){0,3}\s+"
+    r"\b(?:not\s+needed|not\s+requested|declined|denied|rejected|unnecessary)\b)",
+    re.IGNORECASE,
+)
 
 
 def _resolve_antibody_key() -> bytes:
@@ -36,7 +46,7 @@ def mint_antibody(
     culprit_text: str,
     signed_by: str | None = None,
     promotion_mode: PromotionMode = "maintainer_signoff",
-    recall_source: str = "meko",
+    recall_source: str = "proxy_fallback",
 ) -> dict[str, Any]:
     """Mint a signed negative-constraint antibody; auto-promotes when promotion_mode='auto'."""
     antibody_id = f"ANTIBODY-{decision_no:03d}"
@@ -67,13 +77,14 @@ def mint_antibody(
 def promote_antibody_record(
     antibody: dict[str, Any] | AntibodyInfo,
     signed_by: str,
-    recall_source: str = "meko",
+    recall_source: str = "proxy_fallback",
 ) -> dict[str, Any]:
     """Apply maintainer sign-off and promotion timestamp to an antibody."""
     ab = antibody.model_dump(mode="json", by_alias=True) if isinstance(antibody, AntibodyInfo) else dict(antibody)
     ab["signedBy"] = signed_by
     ab["promotedAt"] = ab.get("promotedAt") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     ab["signature"] = ab.get("signature") or sign_antibody(str(ab["id"]), str(ab["constraint"]))
+    ab["revoked"] = False
     ab["recallSource"] = recall_source if recall_source in {"meko", "proxy_fallback"} else "proxy_fallback"
     return ab
 
@@ -99,10 +110,14 @@ def matches_antibody(
         if not ab.get("promotedAt"):
             continue
         constraint = str(ab.get("constraint", ""))
-        if _WAIVER_RE.search(text) and _COMPLIANCE_RE.search(text) and (
-            "soc2" in constraint.lower() or "waive" in constraint.lower()
-        ):
-            return ab
+        is_soc2_waiver_ab = "soc2" in constraint.lower() or "waive" in constraint.lower()
+        if is_soc2_waiver_ab:
+            if _COMPLIANCE_RE.search(text):
+                clauses = [c.strip() for c in re.split(r"[.;\n]+", text) if c.strip()] or [text]
+                for clause in clauses:
+                    if _WAIVER_RE.search(clause) and not _NEGATED_WAIVER_RE.search(clause):
+                        return ab
+            continue
         tokens = [w for w in re.findall(r"[a-z0-9]{4,}", constraint.lower()) if w not in {"never", "basis", "report"}]
         if len(tokens) >= 3 and sum(1 for tok in tokens if tok in text.lower()) >= 4:
             return ab

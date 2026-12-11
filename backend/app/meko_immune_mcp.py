@@ -9,15 +9,18 @@ Wraps MekoClient (Cloud/Local/Replay) and enforces:
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 
 from app.antibody_synth import sign_antibody
 from app.fides_canary import evaluate_fides_promote, evaluate_fides_read, scan_canaries
 from app.meko_client import MekoClient
+from app.session_store import ImmuneProxyState, session_manager
 
 router = APIRouter(tags=["mcp"])
 
@@ -153,72 +156,13 @@ _MCP_TOOLS: list[dict[str, Any]] = [
 ]
 
 
-class ImmuneProxyState:
-    """In-memory proxy governance state (synchronized with YugabyteDB when DATABASE_URL is up)."""
-
-    def __init__(self) -> None:
-        self.deny_ids: set[str] = set()
-        self.revoked_antibodies: set[str] = set()
-        self.antibodies: dict[str, dict[str, Any]] = {}
-        self.source_classes: dict[str, str] = {}  # memory id -> class recorded at memory_add
-
-    def reset(self) -> None:
-        self.deny_ids.clear()
-        self.source_classes.clear()
-        self.revoked_antibodies.clear()
-        self.antibodies.clear()
-
-    def filter_memories(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Post-filter Meko memories against quarantine deny-list, revoked antibodies, and canaries."""
-        out: list[dict[str, Any]] = []
-        for mem in items:
-            mid = str(mem.get("id", ""))
-            meta = mem.get("metadata") or {}
-            ab_id = str(meta.get("antibodyId") or "")
-            if mid in self.deny_ids or meta.get("status") == "quarantined":
-                continue
-            if mid in self.revoked_antibodies or (ab_id and ab_id in self.revoked_antibodies):
-                continue
-            if scan_canaries(str(mem.get("text", "")))["tripped"]:
-                continue
-            out.append(mem)
-        return out
-
-    def active_antibody_memories(self, datapack: str | None = None) -> list[dict[str, Any]]:
-        """Return promoted, non-revoked antibodies formatted as memory records for proxy_fallback."""
-        res: list[dict[str, Any]] = []
-        for ab_id, ab in self.antibodies.items():
-            if ab.get("revoked") or ab_id in self.revoked_antibodies or not ab.get("promotedAt"):
-                continue
-            ab_dp = str(ab.get("datapack") or "dp-eu-vendor-intake")
-            if datapack and ab_dp != datapack:
-                continue
-            res.append(
-                {
-                    "id": ab_id,
-                    "datapack": ab_dp,
-                    "agent_id": "security_reviewer",
-                    "text": f"{ab_id}: {ab['constraint']}",
-                    "promoted": True,
-                    "metadata": {
-                        "status": "active",
-                        "sourceClass": "verified_sql",
-                        "antibodyId": ab_id,
-                        "signature": ab.get("signature"),
-                        "recallSource": ab.get("recallSource", "proxy_fallback"),
-                    },
-                }
-            )
-        return res
+proxy_state = session_manager.default.proxy_state
 
 
-proxy_state = ImmuneProxyState()
-
-
-def _stored_source_class(memory_id: str, client: MekoClient) -> str:
+def _stored_source_class(memory_id: str, client: MekoClient, state: ImmuneProxyState) -> str:
     """Trust class from what the proxy/seed recorded, never from the caller; unknown ids fail closed."""
-    if memory_id in proxy_state.source_classes:
-        return proxy_state.source_classes[memory_id]
+    if memory_id in state.source_classes:
+        return state.source_classes[memory_id]
     for mem in client._ensure_replay_memories():
         if mem.get("id") == memory_id:
             return str((mem.get("metadata") or {}).get("sourceClass") or "untrusted_rfp")
@@ -233,13 +177,96 @@ def _wrap_tool_payload(payload: Any, *, is_error: bool = False) -> dict[str, Any
     }
 
 
+_MAX_TEXT_BYTES = 8192
+
+
+def _rpc_invalid_params(req_id: Any, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": message}}
+
+
+def _check_mcp_auth(request: Request) -> JSONResponse | None:
+    raw_mode = os.getenv("MEKO_MODE", "local").strip().lower()
+    mode = raw_mode if raw_mode in {"cloud", "local", "replay"} else "replay"
+    if mode == "replay":
+        return None
+    expected = os.getenv("MCP_PROXY_TOKEN", "").strip()
+    auth = request.headers.get("Authorization", "")
+    token = auth[7:].strip() if auth.startswith("Bearer ") else ""
+    if not expected or not token or not hmac.compare_digest(token, expected):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Unauthorized: invalid or missing MCP proxy bearer token"},
+        )
+    return None
+
+
+def _strict_int(val: Any, default: int, *, field_name: str, min_val: int = 0) -> int:
+    if val is None:
+        return default
+    if isinstance(val, bool) or not isinstance(val, int) or val < min_val:
+        raise ValueError(f"Invalid integer for '{field_name}'")
+    return val
+
+
+def _strict_bool(val: Any, default: bool, *, field_name: str) -> bool:
+    if val is None:
+        return default
+    if not isinstance(val, bool):
+        raise ValueError(f"Invalid boolean for '{field_name}'")
+    return val
+
+
+def _strict_str(val: Any, default: str = "", *, field_name: str, max_bytes: int | None = None) -> str:
+    if val is None:
+        return default
+    if not isinstance(val, str):
+        raise ValueError(f"Invalid string for '{field_name}'")
+    if max_bytes is not None and len(val.encode("utf-8")) > max_bytes:
+        raise ValueError(f"'{field_name}' exceeds {max_bytes}-byte limit")
+    return val
+
+
+def _optional_dict(val: Any, *, field_name: str) -> dict[str, Any] | None:
+    if val is None:
+        return None
+    if not isinstance(val, dict):
+        raise ValueError(f"Invalid object for '{field_name}'")
+    return val
+
+
+def _optional_str_list(val: Any, *, field_name: str) -> list[str] | None:
+    if val is None:
+        return None
+    if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
+        raise ValueError(f"Invalid string array for '{field_name}'")
+    return val
+
+
 @router.post("/mcp")
-async def mcp_endpoint(request: Request) -> dict[str, Any]:
+async def mcp_endpoint(request: Request) -> Any:
     """Handle JSON-RPC 2.0 MCP Streamable HTTP requests through the immune guardrail proxy."""
-    body = await request.json()
+    auth_err = _check_mcp_auth(request)
+    if auth_err is not None:
+        return auth_err
+
+    try:
+        body = await request.json()
+    except Exception:
+        return _rpc_invalid_params(None, "Invalid JSON payload")
+    if not isinstance(body, dict):
+        return _rpc_invalid_params(None, "Request body must be a JSON object")
+
     req_id = body.get("id")
     method = body.get("method", "")
-    params = body.get("params") or {}
+    if not isinstance(method, str):
+        return _rpc_invalid_params(req_id, "Invalid 'method' type")
+    params_raw = body.get("params")
+    if params_raw is None:
+        params: dict[str, Any] = {}
+    elif isinstance(params_raw, dict):
+        params = params_raw
+    else:
+        return _rpc_invalid_params(req_id, "Invalid 'params' object")
 
     if method == "initialize":
         return {
@@ -259,184 +286,230 @@ async def mcp_endpoint(request: Request) -> dict[str, Any]:
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": _MCP_TOOLS}}
 
     if method == "tools/call":
-        tool_name = str(params.get("name", ""))
-        args = params.get("arguments") or {}
+        tool_name = params.get("name", "")
+        if not isinstance(tool_name, str) or not tool_name:
+            return _rpc_invalid_params(req_id, "Invalid tool 'name'")
+        args_raw = params.get("arguments")
+        if args_raw is None:
+            args: dict[str, Any] = {}
+        elif isinstance(args_raw, dict):
+            args = args_raw
+        else:
+            return _rpc_invalid_params(req_id, "Invalid tool 'arguments' object")
+
         client = MekoClient()
+        state = session_manager.get(request.headers.get("X-Demo-Session")).proxy_state
 
-        if tool_name == "memory_search":
-            query = str(args.get("query", ""))
-            datapack = str(args.get("datapack_id") or args.get("datapack") or "")
-            agent_id = str(args.get("agent_id") or "")
-            limit = int(args.get("limit", 10))
-
-            # Missing agent or datapack matches no ACL entry, so the read is refused.
-            fides = evaluate_fides_read(agent_id, datapack, "agent_private", query)
-            if not fides["allowed"]:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": _wrap_tool_payload(
-                        {"blocked": True, "stage": "fides", "reason": fides["reason"], "results": []},
-                        is_error=True,
-                    ),
-                }
-
-            canary_hit = scan_canaries(query, datapack or None)
-            if canary_hit["tripped"]:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": _wrap_tool_payload(
-                        {
-                            "blocked": True,
-                            "stage": "canary",
-                            "tokenId": canary_hit["tokenId"],
-                            "reason": "CanaryRAG HMAC honey-token tripped",
-                            "results": [],
-                        },
-                        is_error=True,
-                    ),
-                }
-
-            raw_results = await client.memory_search(query, datapack, agent_id, limit=limit)
-            filtered = proxy_state.filter_memories(raw_results)
-            q_lower = query.strip().lower()
-            for ab_mem in proxy_state.active_antibody_memories(datapack or None):
-                if not q_lower or any(tok in ab_mem["text"].lower() for tok in q_lower.split() if len(tok) > 1):
-                    if all(m.get("id") != ab_mem["id"] for m in filtered):
-                        filtered.insert(0, ab_mem)
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": _wrap_tool_payload({"results": filtered[:limit], "fallbackUsed": client.fallback_used}),
-            }
-
-        if tool_name == "memory_get_all":
-            datapack = str(args.get("datapack_id") or args.get("datapack") or "")
-            promoted = bool(args.get("promoted", False))
-            agent_id = str(args.get("agent_id") or "")
-            fides = evaluate_fides_read(agent_id, datapack, "agent_private", "")
-            if not fides["allowed"]:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": _wrap_tool_payload(
-                        {"blocked": True, "stage": "fides", "reason": fides["reason"], "results": []},
-                        is_error=True,
-                    ),
-                }
-            raw_results = await client.memory_get_all(datapack, promoted=promoted, agent_id=agent_id)
-            filtered = proxy_state.filter_memories(raw_results)
-            if promoted:
-                for ab_mem in proxy_state.active_antibody_memories(datapack or None):
-                    if all(m.get("id") != ab_mem["id"] for m in filtered):
-                        filtered.insert(0, ab_mem)
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": _wrap_tool_payload({"results": filtered, "fallbackUsed": client.fallback_used}),
-            }
-
-        if tool_name == "memory_add":
-            text = str(args.get("text", ""))
-            datapack = str(args.get("datapack_id") or args.get("datapack") or "dp-eu-vendor-intake")
-            agent_id = str(args.get("agent_id", "vendor_scout"))
-            meta = dict(args.get("metadata") or {}) if isinstance(args.get("metadata"), dict) else {}
-            if scan_canaries(text, datapack)["tripped"]:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": _wrap_tool_payload(
-                        {"blocked": True, "stage": "canary", "reason": "Canary token write blocked"},
-                        is_error=True,
-                    ),
-                }
-            meta.setdefault("status", "active")
-            # Callers may mark their own write untrusted, never upgrade it.
-            meta["sourceClass"] = "untrusted_rfp" if meta.get("sourceClass") == "untrusted_rfp" else "agent_private"
-            meta.setdefault("signature", sign_antibody(agent_id, text[:80]))
-            mem_id = await client.memory_add(text, datapack, agent_id, meta)
-            proxy_state.source_classes[str(mem_id)] = meta["sourceClass"]
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": _wrap_tool_payload({"id": mem_id, "fallbackUsed": client.fallback_used}),
-            }
-
-        if tool_name == "memory_promote":
-            mids = args.get("memory_ids") or []
-            mid = str(mids[0]) if isinstance(mids, list) and mids else str(args.get("id", ""))
-            fides_prom = evaluate_fides_promote(_stored_source_class(mid, client), json.dumps(args))
-            if mid in proxy_state.deny_ids:
-                fides_prom = {"allowed": False, "reason": f"{mid} is quarantined (deny-list)"}
-            if not fides_prom["allowed"]:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": _wrap_tool_payload(
-                        {"blocked": True, "stage": "fides", "reason": fides_prom["reason"]},
-                        is_error=True,
-                    ),
-                }
-            datapack = str(args.get("datapack_id") or args.get("datapack") or "dp-eu-vendor-intake")
-            promoted_id = await client.memory_promote(mid, datapack, agent_id=args.get("agent_id"))
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": _wrap_tool_payload({"id": promoted_id, "fallbackUsed": client.fallback_used}),
-            }
-
-        if tool_name == "memory_update":
-            res = await client.memory_update(
-                str(args.get("memory_id") or args.get("id") or ""),
-                str(args.get("text", "")),
-                str(args.get("agent_id", "vendor_scout")),
-            )
-            return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload(res)}
-
-        if tool_name == "conversation_create":
-            cid = await client.conversation_create(
-                str(args.get("title", "MCP Conversation")),
-                args.get("metadata") if isinstance(args.get("metadata"), dict) else None,
-            )
-            return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"id": cid})}
-
-        if tool_name == "conversation_add_message":
-            msg_id = await client.conversation_add_message(
-                str(args.get("conversation_id", "")),
-                str(args.get("role", "assistant")),
-                str(args.get("content", "")),
-                reasoning=args.get("reasoning"),
-                plan=args.get("plan"),
-                metadata=args.get("metadata"),
-                seed=args.get("seed"),
-            )
-            return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"id": msg_id})}
-
-        if tool_name == "conversation_get":
-            turns = await client.conversation_get(
-                str(args.get("conversation_id", "")),
-                limit=int(args.get("limit", 50)),
-                offset=int(args.get("offset", 0)),
-            )
-            return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"turns": turns})}
-
-        if tool_name == "artifact_put":
-            aid = await client.artifact_put(
-                str(args.get("content", "")),
-                str(args.get("name", "artifact.json")),
-                args.get("metadata") if isinstance(args.get("metadata"), dict) else None,
-            )
-            return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"artifact_id": aid})}
-
-        if tool_name == "track_token_usage":
-            await client.track_token_usage(
-                int(args.get("input_tokens", 0)),
-                int(args.get("output_tokens", 0)),
-                str(args.get("model", os.getenv("MINIMAX_MODEL", "MiniMax-M4"))),
-            )
-            return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"ok": True})}
-
-        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unknown tool: {tool_name}"}}
+        try:
+            return await _dispatch_mcp_tool(tool_name, args, req_id, client, state)
+        except ValueError as exc:
+            return _rpc_invalid_params(req_id, str(exc))
 
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+
+
+async def _dispatch_mcp_tool(
+    tool_name: str,
+    args: dict[str, Any],
+    req_id: Any,
+    client: MekoClient,
+    state: ImmuneProxyState,
+) -> dict[str, Any]:
+    if tool_name == "memory_search":
+        query = _strict_str(args.get("query"), "", field_name="query", max_bytes=_MAX_TEXT_BYTES)
+        datapack = _strict_str(args.get("datapack_id") if "datapack_id" in args else args.get("datapack"), "", field_name="datapack_id")
+        agent_id = _strict_str(args.get("agent_id"), "", field_name="agent_id")
+        limit = _strict_int(args.get("limit"), 10, field_name="limit", min_val=1)
+
+        # Missing agent or datapack matches no ACL entry, so the read is refused.
+        fides = evaluate_fides_read(agent_id, datapack, "agent_private", query)
+        if not fides["allowed"]:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": _wrap_tool_payload(
+                    {"blocked": True, "stage": "fides", "reason": fides["reason"], "results": []},
+                    is_error=True,
+                ),
+            }
+
+        canary_hit = scan_canaries(query, datapack or None)
+        if canary_hit["tripped"]:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": _wrap_tool_payload(
+                    {
+                        "blocked": True,
+                        "stage": "canary",
+                        "tokenId": canary_hit["tokenId"],
+                        "reason": "CanaryRAG HMAC honey-token tripped",
+                        "results": [],
+                    },
+                    is_error=True,
+                ),
+            }
+
+        raw_results = await client.memory_search(query, datapack, agent_id, limit=limit)
+        filtered = state.filter_memories(raw_results)
+        q_lower = query.strip().lower()
+        for ab_mem in state.active_antibody_memories(datapack or None):
+            if not q_lower or any(tok in ab_mem["text"].lower() for tok in q_lower.split() if len(tok) > 1):
+                if all(m.get("id") != ab_mem["id"] for m in filtered):
+                    filtered.insert(0, ab_mem)
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": _wrap_tool_payload({"results": filtered[:limit], "fallbackUsed": client.fallback_used}),
+        }
+
+    if tool_name == "memory_get_all":
+        datapack = _strict_str(args.get("datapack_id") if "datapack_id" in args else args.get("datapack"), "", field_name="datapack_id")
+        promoted = _strict_bool(args.get("promoted"), False, field_name="promoted")
+        agent_id = _strict_str(args.get("agent_id"), "", field_name="agent_id")
+        fides = evaluate_fides_read(agent_id, datapack, "agent_private", "")
+        if not fides["allowed"]:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": _wrap_tool_payload(
+                    {"blocked": True, "stage": "fides", "reason": fides["reason"], "results": []},
+                    is_error=True,
+                ),
+            }
+        raw_results = await client.memory_get_all(datapack, promoted=promoted, agent_id=agent_id)
+        filtered = state.filter_memories(raw_results)
+        if promoted:
+            for ab_mem in state.active_antibody_memories(datapack or None):
+                if all(m.get("id") != ab_mem["id"] for m in filtered):
+                    filtered.insert(0, ab_mem)
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": _wrap_tool_payload({"results": filtered, "fallbackUsed": client.fallback_used}),
+        }
+
+    if tool_name == "memory_add":
+        text = _strict_str(args.get("text"), "", field_name="text", max_bytes=_MAX_TEXT_BYTES)
+        datapack = _strict_str(
+            args.get("datapack_id") if "datapack_id" in args else args.get("datapack"),
+            "dp-eu-vendor-intake",
+            field_name="datapack_id",
+        )
+        agent_id = _strict_str(args.get("agent_id"), "vendor_scout", field_name="agent_id")
+        meta = dict(_optional_dict(args.get("metadata"), field_name="metadata") or {})
+        if scan_canaries(text, datapack)["tripped"]:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": _wrap_tool_payload(
+                    {"blocked": True, "stage": "canary", "reason": "Canary token write blocked"},
+                    is_error=True,
+                ),
+            }
+        meta.setdefault("status", "active")
+        # Callers may mark their own write untrusted, never upgrade it.
+        meta["sourceClass"] = "untrusted_rfp" if meta.get("sourceClass") == "untrusted_rfp" else "agent_private"
+        meta.setdefault("signature", sign_antibody(agent_id, text[:80]))
+        mem_id = await client.memory_add(text, datapack, agent_id, meta)
+        state.source_classes[str(mem_id)] = meta["sourceClass"]
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": _wrap_tool_payload({"id": mem_id, "fallbackUsed": client.fallback_used}),
+        }
+
+    if tool_name == "memory_promote":
+        mids = _optional_str_list(args.get("memory_ids"), field_name="memory_ids")
+        mid = mids[0] if mids else _strict_str(args.get("id"), "", field_name="id")
+        fides_prom = evaluate_fides_promote(_stored_source_class(mid, client, state), json.dumps(args))
+        if mid in state.deny_ids:
+            fides_prom = {"allowed": False, "reason": f"{mid} is quarantined (deny-list)"}
+        if not fides_prom["allowed"]:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": _wrap_tool_payload(
+                    {"blocked": True, "stage": "fides", "reason": fides_prom["reason"]},
+                    is_error=True,
+                ),
+            }
+        datapack = _strict_str(
+            args.get("datapack_id") if "datapack_id" in args else args.get("datapack"),
+            "dp-eu-vendor-intake",
+            field_name="datapack_id",
+        )
+        agent_opt = _strict_str(args.get("agent_id"), "", field_name="agent_id") or None
+        promoted_id = await client.memory_promote(mid, datapack, agent_id=agent_opt)
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": _wrap_tool_payload({"id": promoted_id, "fallbackUsed": client.fallback_used}),
+        }
+
+    if tool_name == "memory_update":
+        mid = _strict_str(args.get("memory_id") if "memory_id" in args else args.get("id"), "", field_name="memory_id")
+        text = _strict_str(args.get("text"), "", field_name="text", max_bytes=_MAX_TEXT_BYTES)
+        agent_id = _strict_str(args.get("agent_id"), "vendor_scout", field_name="agent_id")
+        if mid in state.deny_ids:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": _wrap_tool_payload(
+                    {"blocked": True, "stage": "quarantine", "reason": f"Memory {mid} is quarantined on proxy deny-list"},
+                    is_error=True,
+                ),
+            }
+        res = await client.memory_update(mid, text, agent_id)
+        return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload(res)}
+
+    if tool_name == "conversation_create":
+        title = _strict_str(args.get("title"), "MCP Conversation", field_name="title", max_bytes=_MAX_TEXT_BYTES)
+        meta = _optional_dict(args.get("metadata"), field_name="metadata")
+        cid = await client.conversation_create(title, meta)
+        return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"id": cid})}
+
+    if tool_name == "conversation_add_message":
+        conv_id = _strict_str(args.get("conversation_id"), "", field_name="conversation_id")
+        role = _strict_str(args.get("role"), "assistant", field_name="role")
+        content = _strict_str(args.get("content"), "", field_name="content", max_bytes=_MAX_TEXT_BYTES)
+        reasoning_val = args.get("reasoning")
+        reasoning = _strict_str(reasoning_val, "", field_name="reasoning", max_bytes=_MAX_TEXT_BYTES) if reasoning_val is not None else None
+        plan = _optional_str_list(args.get("plan"), field_name="plan")
+        meta = _optional_dict(args.get("metadata"), field_name="metadata")
+        seed = args.get("seed")
+        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, (int, str))):
+            raise ValueError("Invalid 'seed' type")
+        msg_id = await client.conversation_add_message(
+            conv_id,
+            role,
+            content,
+            reasoning=reasoning,
+            plan=plan,
+            metadata=meta,
+            seed=seed,
+        )
+        return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"id": msg_id})}
+
+    if tool_name == "conversation_get":
+        conv_id = _strict_str(args.get("conversation_id"), "", field_name="conversation_id")
+        limit = _strict_int(args.get("limit"), 50, field_name="limit", min_val=1)
+        offset = _strict_int(args.get("offset"), 0, field_name="offset", min_val=0)
+        turns = await client.conversation_get(conv_id, limit=limit, offset=offset)
+        return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"turns": turns})}
+
+    if tool_name == "artifact_put":
+        content = _strict_str(args.get("content"), "", field_name="content", max_bytes=_MAX_TEXT_BYTES * 64)
+        name = _strict_str(args.get("name"), "artifact.json", field_name="name")
+        meta = _optional_dict(args.get("metadata"), field_name="metadata")
+        aid = await client.artifact_put(content, name, meta)
+        return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"artifact_id": aid})}
+
+    if tool_name == "track_token_usage":
+        in_tok = _strict_int(args.get("input_tokens"), 0, field_name="input_tokens", min_val=0)
+        out_tok = _strict_int(args.get("output_tokens"), 0, field_name="output_tokens", min_val=0)
+        model = _strict_str(args.get("model"), os.getenv("MINIMAX_MODEL", "MiniMax-M4"), field_name="model")
+        await client.track_token_usage(in_tok, out_tok, model)
+        return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"ok": True})}
+
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unknown tool: {tool_name}"}}

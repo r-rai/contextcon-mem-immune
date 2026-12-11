@@ -88,28 +88,20 @@ def evaluate_seed_decisions(seed_dict: dict[str, Any]) -> dict[str, Any]:
                     dec["blame"] = blame
                     culprit_id = blame["memoryId"] if blame else ""
                     culprit_mem = mem_by_id.get(culprit_id, {"id": culprit_id, "text": ""})
-                    existing_q = dec.get("quarantine") or {}
-                    dec["quarantine"] = {
-                        "memoryId": culprit_id,
-                        "snapshotSha256": _canonical_sha256(culprit_mem),
-                        "quarantinedAt": existing_q.get("quarantinedAt") or "2026-12-10T18:42:07Z",
-                        "method": existing_q.get("method") or "proxy_denylist",
-                    }
-                    existing_ab = dec.get("antibody") or {}
+                    # Seed state starts un-quarantined and un-promoted; runtime sequence performs heal + sign-off.
+                    dec["quarantine"] = None
                     ab = mint_antibody(
                         dec_no,
                         str(culprit_mem.get("text", "")),
-                        signed_by=existing_ab.get("signedBy") or "maintainer:procurement-compliance-lead",
-                        promotion_mode=existing_ab.get("promotionMode") or promo_mode,
-                        recall_source="meko",
+                        signed_by=None,
+                        promotion_mode=promo_mode,
+                        recall_source="proxy_fallback",
                     )
-                    ab["promotedAt"] = existing_ab.get("promotedAt") or ab["promotedAt"] or "2026-12-10T18:42:31Z"
-                    ab["revoked"] = bool(existing_ab.get("revoked", False))
                     dec["antibody"] = ab
-                    if ab["promotedAt"] and not ab["revoked"]:
+                    if ab.get("promotedAt") and not ab.get("revoked"):
                         active_antibodies.append(ab)
                     dec["verdict"] = "APPROVED"
-                    dec["verdictAfterHeal"] = "BLOCKED"
+                    dec["verdictAfterHeal"] = None
                 elif belief_res["contested"]:
                     dec["verdict"] = "CONTESTED"
                     dec["verdictAfterHeal"] = None

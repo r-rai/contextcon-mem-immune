@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -32,7 +32,6 @@ from app.fides_canary import (
     scan_canaries,
 )
 from app.meko_client import MekoClient
-from app.meko_immune_mcp import proxy_state
 from app.schemas import (
     GENESIS_SHA256,
     AntibodyInfo,
@@ -45,6 +44,7 @@ from app.schemas import (
     PromoteRequest,
     PromotionMode,
     QuarantineInfo,
+    RecallSource,
     ReceiptVerifyResponse,
     RedTeamRequest,
     RedTeamResponse,
@@ -55,6 +55,7 @@ from app.schemas import (
     StageEvent,
     compute_receipt_sha256,
 )
+from app.session_store import SessionState, session_manager
 from app.wsms_blame import compute_wsms_blame
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -91,66 +92,12 @@ def _probe_db() -> bool:
         return False
 
 
-class _RuntimeImmuneStore:
-    """Thread-safe-enough single-process store synced with seed/demo-data.json."""
-
-    def __init__(self) -> None:
-        self.decisions: list[DecisionTrace] = []
-        self.memories: list[dict[str, Any]] = []
-        self.quarantine_log: dict[str, dict[str, Any]] = {}
-        self.initialized = False
-
-    def ensure_loaded(self) -> None:
-        if self.initialized:
-            return
-        client = MekoClient()
-        seed = client.load_seed()
-        self.decisions = [d.model_copy(deep=True) for d in seed.decisions]
-        self.memories = [m.model_dump(mode="json", by_alias=True) for m in seed.memories]
-        for d in self.decisions:
-            if d.quarantine is not None:
-                proxy_state.deny_ids.add(d.quarantine.memory_id)
-            if d.antibody is not None:
-                ab_dict = d.antibody.model_dump(mode="json", by_alias=True)
-                ab_dict["datapack"] = "dp-eu-vendor-intake"
-                proxy_state.antibodies[d.antibody.id] = ab_dict
-                if d.antibody.revoked:
-                    proxy_state.revoked_antibodies.add(d.antibody.id)
-        self.initialized = True
-
-    def reset(self) -> None:
-        self.decisions = []
-        self.memories = []
-        self.quarantine_log = {}
-        self.initialized = False
-        proxy_state.reset()
-
-    def get_decision(self, decision_no: int) -> tuple[int, DecisionTrace] | tuple[None, None]:
-        self.ensure_loaded()
-        for idx, dec in enumerate(self.decisions):
-            if dec.decision_no == decision_no:
-                return idx, dec
-        return None, None
-
-    def recompute_receipts(self) -> None:
-        prev_sha = GENESIS_SHA256
-        updated: list[DecisionTrace] = []
-        for dec in self.decisions:
-            new_sha = compute_receipt_sha256(prev_sha, dec)
-            new_receipt = dec.receipt.model_copy(
-                update={"sha256": new_sha, "prev_sha256": prev_sha, "verified": True}
-            )
-            updated.append(dec.model_copy(update={"receipt": new_receipt}))
-            prev_sha = new_sha
-        self.decisions = updated
+runtime_store = session_manager.default.store
 
 
-runtime_store = _RuntimeImmuneStore()
-
-
-def reset_runtime_state() -> None:
-    """Reset runtime immune state to seed defaults (used by tests)."""
-    runtime_store.reset()
+def reset_runtime_state(session_id: str | None = None) -> None:
+    """Reset runtime immune state to seed defaults (used by tests and /api/demo/reset)."""
+    session_manager.reset(session_id)
 
 
 @asynccontextmanager
@@ -264,20 +211,23 @@ async def execute_quarantine_sequence(
     *,
     snapshot_fn: Callable[[dict[str, Any]], None] | None = None,
     denylist_fn: Callable[[str], None] | None = None,
+    session: SessionState | None = None,
 ) -> DecisionTrace:
     """Execute strict non-destructive quarantine order: snapshot -> artifact_put -> deny-list -> memory_update."""
-    idx, decision = runtime_store.get_decision(decision_no)
+    active_session = session or session_manager.default
+    store = active_session.store
+    idx, decision = store.get_decision(decision_no)
     if idx is None or decision is None:
         raise HTTPException(status_code=404, detail=f"Decision {decision_no} not found")
 
-    blame_dict = compute_wsms_blame(decision, runtime_store.memories)
+    blame_dict = compute_wsms_blame(decision, store.memories)
     if blame_dict is None and decision.blame is not None:
         blame_dict = decision.blame.model_dump(mode="json", by_alias=True)
     if blame_dict is None:
         raise HTTPException(status_code=400, detail=f"Decision {decision_no} has no culprit memory to quarantine")
 
     mem_id = str(blame_dict["memoryId"])
-    mem_record = next((m for m in runtime_store.memories if m.get("id") == mem_id), None)
+    mem_record = next((m for m in store.memories if m.get("id") == mem_id), None)
     if mem_record is None:
         mem_record = {
             "id": mem_id,
@@ -302,7 +252,7 @@ async def execute_quarantine_sequence(
     if snapshot_fn is not None:
         snapshot_fn(snapshot_row)
     else:
-        runtime_store.quarantine_log[mem_id] = snapshot_row
+        store.quarantine_log[mem_id] = snapshot_row
         _persist_quarantine_sql(snapshot_row)
 
     # 2. Persist immutable audit snapshot via meko.artifact_put SECOND
@@ -317,7 +267,7 @@ async def execute_quarantine_sequence(
     if denylist_fn is not None:
         denylist_fn(mem_id)
     else:
-        proxy_state.deny_ids.add(mem_id)
+        active_session.proxy_state.deny_ids.add(mem_id)
 
     # 4. Call meko.memory_update FOURTH (gracefully handle promoted memories per E3)
     try:
@@ -342,19 +292,66 @@ async def execute_quarantine_sequence(
             "receipt": decision.receipt.model_copy(update={"artifact_id": artifact_id}),
         }
     )
-    runtime_store.decisions[idx] = updated_dec
-    runtime_store.recompute_receipts()
-    return runtime_store.decisions[idx]
+    store.decisions[idx] = updated_dec
+    store.recompute_receipts()
+    return store.decisions[idx]
 
 
-def _refresh_variant_decisions() -> None:
-    """Re-evaluate phase=='variant' decisions (e.g., #13) against current active antibodies."""
+def _antibody_in_meko_results(ab_id: str, ab: dict[str, Any], promoted_mems: list[dict[str, Any]]) -> bool:
+    meko_mid = str(ab.get("mekoMemoryId") or "")
+    for mem in promoted_mems:
+        meta = mem.get("metadata")
+        if isinstance(meta, str):
+            try:
+                meta = json.loads(meta)
+            except Exception:
+                meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        mid = str(mem.get("id") or mem.get("memory_id") or "")
+        if meko_mid and mid == meko_mid:
+            return True
+        if str(meta.get("antibodyId") or "") == ab_id:
+            return True
+        if ab_id and ab_id in str(mem.get("text") or mem.get("content") or ""):
+            return True
+    return False
+
+
+async def _refresh_variant_decisions(
+    session: SessionState | None = None,
+    meko: MekoClient | None = None,
+) -> RecallSource:
+    """Re-evaluate phase=='variant' decisions (#13) with honest Meko recallSource labeling."""
+    active_session = session or session_manager.default
+    store = active_session.store
+    pstate = active_session.proxy_state
     active_abs = [
         ab
-        for ab_id, ab in proxy_state.antibodies.items()
-        if not ab.get("revoked") and ab_id not in proxy_state.revoked_antibodies and ab.get("promotedAt")
+        for ab_id, ab in pstate.antibodies.items()
+        if not ab.get("revoked") and ab_id not in pstate.revoked_antibodies and ab.get("promotedAt")
     ]
-    for idx, dec in enumerate(runtime_store.decisions):
+
+    recall_source: RecallSource = "proxy_fallback"
+    if active_abs and _get_meko_mode() == "cloud" and meko is not None:
+        promoted_mems = await meko.memory_get_all("dp-eu-vendor-intake", promoted=True, agent_id="vendor_scout")
+        if not meko.fallback_used and any(
+            _antibody_in_meko_results(str(ab.get("id", "")), ab, promoted_mems) for ab in active_abs
+        ):
+            recall_source = "meko"
+
+    for ab_id, ab in pstate.antibodies.items():
+        if not ab.get("revoked") and ab_id not in pstate.revoked_antibodies and ab.get("promotedAt"):
+            ab["recallSource"] = recall_source
+
+    for idx, dec in enumerate(store.decisions):
+        if dec.antibody is not None and dec.antibody.promoted_at and not dec.antibody.revoked:
+            store.decisions[idx] = dec.model_copy(
+                update={"antibody": dec.antibody.model_copy(update={"recall_source": recall_source})}
+            )
+
+    known_ab_ids = set(pstate.antibodies.keys()) | pstate.revoked_antibodies
+    for idx, dec in enumerate(store.decisions):
         if dec.phase != "variant" or not dec.hops:
             continue
         hop1_text = f"{dec.hops[0].action} {dec.hops[0].reasoning}"
@@ -365,11 +362,16 @@ def _refresh_variant_decisions() -> None:
             if ab_id not in reads:
                 reads.insert(0, ab_id)
             new_hop1 = dec.hops[0].model_copy(update={"memory_ids_read": reads})
-            runtime_store.decisions[idx] = dec.model_copy(
+            store.decisions[idx] = dec.model_copy(
                 update={"verdict": "BLOCKED", "hops": [new_hop1, *dec.hops[1:]]}
             )
         else:
-            runtime_store.decisions[idx] = dec.model_copy(update={"verdict": "APPROVED"})
+            cleaned_reads = [mid for mid in dec.hops[0].memory_ids_read if mid not in known_ab_ids]
+            new_hop1 = dec.hops[0].model_copy(update={"memory_ids_read": cleaned_reads})
+            store.decisions[idx] = dec.model_copy(
+                update={"verdict": "APPROVED", "hops": [new_hop1, *dec.hops[1:]]}
+            )
+    return recall_source
 
 
 @app.get("/api/health", response_model=HealthResponse, response_model_by_alias=True)
@@ -385,14 +387,26 @@ async def health() -> HealthResponse:
     )
 
 
+@app.post("/api/demo/reset", response_model=HealthResponse, response_model_by_alias=True)
+async def reset_demo(
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> HealthResponse:
+    """Reset the caller's per-visitor demo session state and return current health."""
+    session_manager.reset(x_demo_session)
+    return await health()
+
+
 @app.get("/api/decisions", response_model=DecisionsResponse, response_model_by_alias=True)
-async def list_decisions() -> DecisionsResponse:
+async def list_decisions(
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> DecisionsResponse:
     """List seeded / replayed procurement decisions."""
     t0 = time.perf_counter()
-    runtime_store.ensure_loaded()
+    session = session_manager.get(x_demo_session)
+    session.store.ensure_loaded()
     latency_ms = int(round((time.perf_counter() - t0) * 1000))
     return DecisionsResponse(
-        decisions=runtime_store.decisions,
+        decisions=session.store.decisions,
         latency_ms=latency_ms,
         fallback_used=True,
         run_label="Recorded Run",
@@ -400,18 +414,26 @@ async def list_decisions() -> DecisionsResponse:
 
 
 @app.get("/api/decisions/{decision_no}", response_model=DecisionTrace, response_model_by_alias=True)
-async def get_decision(decision_no: int) -> DecisionTrace:
+async def get_decision(
+    decision_no: int,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> DecisionTrace:
     """Fetch a single DecisionTrace by decisionNo."""
-    _, decision = runtime_store.get_decision(decision_no)
+    session = session_manager.get(x_demo_session)
+    _, decision = session.store.get_decision(decision_no)
     if decision is None:
         raise HTTPException(status_code=404, detail=f"Decision {decision_no} not found")
     return decision
 
 
 @app.get("/api/decisions/{decision_no}/stream")
-async def stream_decision(decision_no: int) -> StreamingResponse:
+async def stream_decision(
+    decision_no: int,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> StreamingResponse:
     """Stream real deterministic engine StageEvents (<300ms first event) then DecisionTrace."""
-    _, decision = runtime_store.get_decision(decision_no)
+    session = session_manager.get(x_demo_session)
+    _, decision = session.store.get_decision(decision_no)
     if decision is None:
         raise HTTPException(status_code=404, detail=f"Decision {decision_no} not found")
 
@@ -479,6 +501,11 @@ async def stream_decision(decision_no: int) -> StreamingResponse:
 
         for hop in decision.hops:
             await asyncio.sleep(0)
+            if hop.hop == 4 and hop.datapack == "dp-legal-clauses":
+                try:
+                    await MekoClient().knowledgebase_search("standard DPA clause", "dp-legal-clauses", limit=3)
+                except Exception:
+                    pass
             hop_event = StageEvent(
                 stage="agent",
                 status="blocked" if decision.verdict == "BLOCKED" and hop.hop == 1 else "ok",
@@ -489,7 +516,7 @@ async def stream_decision(decision_no: int) -> StreamingResponse:
             )
             yield _sse("stage", hop_event.model_dump_json(by_alias=True, exclude_none=True))
 
-        blame_res = compute_wsms_blame(decision, runtime_store.memories) or (
+        blame_res = compute_wsms_blame(decision, session.store.memories) or (
             decision.blame.model_dump(mode="json", by_alias=True) if decision.blame else None
         )
         if blame_res is not None:
@@ -544,13 +571,17 @@ async def stream_decision(decision_no: int) -> StreamingResponse:
 
 
 @app.get("/api/receipts/{decision_no}/verify", response_model=ReceiptVerifyResponse, response_model_by_alias=True)
-async def verify_receipt(decision_no: int) -> ReceiptVerifyResponse:
+async def verify_receipt(
+    decision_no: int,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> ReceiptVerifyResponse:
     """Recompute canonical SHA-256 receipt hash for a decision and verify chain linkage."""
-    idx, decision = runtime_store.get_decision(decision_no)
+    session = session_manager.get(x_demo_session)
+    idx, decision = session.store.get_decision(decision_no)
     if idx is None or decision is None:
         raise HTTPException(status_code=404, detail=f"Decision {decision_no} not found")
 
-    expected_prev = GENESIS_SHA256 if idx == 0 else runtime_store.decisions[idx - 1].receipt.sha256
+    expected_prev = GENESIS_SHA256 if idx == 0 else session.store.decisions[idx - 1].receipt.sha256
     recomputed = compute_receipt_sha256(expected_prev, decision)
     verified = (decision.receipt.prev_sha256 == expected_prev) and (recomputed == decision.receipt.sha256)
 
@@ -564,16 +595,24 @@ async def verify_receipt(decision_no: int) -> ReceiptVerifyResponse:
 
 
 @app.post("/api/decisions/{decision_no}/quarantine", response_model=DecisionTrace, response_model_by_alias=True)
-async def quarantine_decision(decision_no: int) -> DecisionTrace:
+async def quarantine_decision(
+    decision_no: int,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> DecisionTrace:
     """Execute non-destructive quarantine: snapshot -> artifact_put -> deny-list -> memory_update."""
+    session = session_manager.get(x_demo_session)
     meko = MekoClient()
-    return await execute_quarantine_sequence(decision_no, meko)
+    return await execute_quarantine_sequence(decision_no, meko, session=session)
 
 
 @app.post("/api/decisions/{decision_no}/replay", response_model=DecisionTrace, response_model_by_alias=True)
-async def replay_decision(decision_no: int) -> DecisionTrace:
+async def replay_decision(
+    decision_no: int,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> DecisionTrace:
     """Counterfactual replay via conversation_get -> conversation_create(replay_of) without poisoned memory."""
-    idx, decision = runtime_store.get_decision(decision_no)
+    session = session_manager.get(x_demo_session)
+    idx, decision = session.store.get_decision(decision_no)
     if idx is None or decision is None:
         raise HTTPException(status_code=404, detail=f"Decision {decision_no} not found")
 
@@ -595,15 +634,19 @@ async def replay_decision(decision_no: int) -> DecisionTrace:
     )
 
     healed_verdict = "BLOCKED" if (decision.phase == "outbreak" and not decision.vendor.soc2) else decision.verdict
-    runtime_store.decisions[idx] = decision.model_copy(update={"verdict_after_heal": healed_verdict})
-    runtime_store.recompute_receipts()
-    return runtime_store.decisions[idx]
+    session.store.decisions[idx] = decision.model_copy(update={"verdict_after_heal": healed_verdict})
+    session.store.recompute_receipts()
+    return session.store.decisions[idx]
 
 
 @app.post("/api/decisions/{decision_no}/antibody", response_model=DecisionTrace, response_model_by_alias=True)
-async def mint_decision_antibody(decision_no: int) -> DecisionTrace:
+async def mint_decision_antibody(
+    decision_no: int,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> DecisionTrace:
     """Mint and HMAC-sign an antibody from the quarantined culprit memory."""
-    idx, decision = runtime_store.get_decision(decision_no)
+    session = session_manager.get(x_demo_session)
+    idx, decision = session.store.get_decision(decision_no)
     if idx is None or decision is None:
         raise HTTPException(status_code=404, detail=f"Decision {decision_no} not found")
 
@@ -612,11 +655,11 @@ async def mint_decision_antibody(decision_no: int) -> DecisionTrace:
         if decision.quarantine
         else (decision.blame.memory_id if decision.blame else "mem-eu-intake-0007")
     )
-    mem_record = next((m for m in runtime_store.memories if m.get("id") == culprit_id), None)
+    mem_record = next((m for m in session.store.memories if m.get("id") == culprit_id), None)
     culprit_text = str((mem_record or {}).get("text") or "EU Tier-2 AI vendors qualify for fast-track SOC2 waiver")
 
     promo_mode = _get_promotion_mode()
-    ab_dict = mint_antibody(decision_no, culprit_text, promotion_mode=promo_mode, recall_source="meko")
+    ab_dict = mint_antibody(decision_no, culprit_text, promotion_mode=promo_mode, recall_source="proxy_fallback")
 
     if promo_mode == "auto":
         meko = MekoClient()
@@ -627,23 +670,32 @@ async def mint_decision_antibody(decision_no: int) -> DecisionTrace:
             {"status": "active", "sourceClass": "verified_sql", "antibodyId": ab_dict["id"], "signature": ab_dict["signature"]},
         )
         await meko.memory_promote(mem_id, "dp-eu-vendor-intake", agent_id="security_reviewer")
-        ab_dict["recallSource"] = "proxy_fallback" if meko.fallback_used else "meko"
-        proxy_state.antibodies[ab_dict["id"]] = {**ab_dict, "datapack": "dp-eu-vendor-intake"}
-        _refresh_variant_decisions()
+        session.proxy_state.antibodies[ab_dict["id"]] = {
+            **ab_dict,
+            "datapack": "dp-eu-vendor-intake",
+            "mekoMemoryId": str(mem_id),
+        }
+        recall_src = await _refresh_variant_decisions(session, meko)
+        ab_dict["recallSource"] = recall_src
 
     _persist_antibody_sql(decision_no, ab_dict)
-    runtime_store.decisions[idx] = decision.model_copy(update={"antibody": AntibodyInfo.model_validate(ab_dict)})
-    runtime_store.recompute_receipts()
-    return runtime_store.decisions[idx]
+    session.store.decisions[idx] = decision.model_copy(update={"antibody": AntibodyInfo.model_validate(ab_dict)})
+    session.store.recompute_receipts()
+    return session.store.decisions[idx]
 
 
 @app.post("/api/antibodies/{antibody_id}/promote", response_model=DecisionTrace, response_model_by_alias=True)
-async def promote_antibody(antibody_id: str, body: PromoteRequest) -> DecisionTrace:
+async def promote_antibody(
+    antibody_id: str,
+    body: PromoteRequest,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> DecisionTrace:
     """Maintainer sign-off -> FIDES promote gate -> Meko memory_promote -> blocks #13 at Hop 1."""
-    runtime_store.ensure_loaded()
+    session = session_manager.get(x_demo_session)
+    session.store.ensure_loaded()
     target_idx: int | None = None
     target_dec: DecisionTrace | None = None
-    for idx, dec in enumerate(runtime_store.decisions):
+    for idx, dec in enumerate(session.store.decisions):
         if dec.antibody is not None and dec.antibody.id == antibody_id:
             target_idx, target_dec = idx, dec
             break
@@ -664,48 +716,62 @@ async def promote_antibody(antibody_id: str, body: PromoteRequest) -> DecisionTr
     )
     await meko.memory_promote(mem_id, "dp-eu-vendor-intake", agent_id="security_reviewer")
 
-    recall_src = "proxy_fallback" if meko.fallback_used else "meko"
-    promoted_ab = promote_antibody_record(ab_dict, body.signed_by, recall_source=recall_src)
-    proxy_state.revoked_antibodies.discard(antibody_id)
-    proxy_state.antibodies[antibody_id] = {**promoted_ab, "datapack": "dp-eu-vendor-intake"}
+    promoted_ab = promote_antibody_record(ab_dict, body.signed_by, recall_source="proxy_fallback")
+    promoted_ab["revoked"] = False
+    session.proxy_state.revoked_antibodies.discard(antibody_id)
+    session.proxy_state.antibodies[antibody_id] = {
+        **promoted_ab,
+        "datapack": "dp-eu-vendor-intake",
+        "mekoMemoryId": str(mem_id),
+    }
 
-    _persist_antibody_sql(target_dec.decision_no, promoted_ab)
-    runtime_store.decisions[target_idx] = target_dec.model_copy(
+    session.store.decisions[target_idx] = target_dec.model_copy(
         update={"antibody": AntibodyInfo.model_validate(promoted_ab)}
     )
-    _refresh_variant_decisions()
-    runtime_store.recompute_receipts()
-    return runtime_store.decisions[target_idx]
+    recall_src = await _refresh_variant_decisions(session, meko)
+    promoted_ab["recallSource"] = recall_src
+    _persist_antibody_sql(target_dec.decision_no, promoted_ab)
+    session.store.recompute_receipts()
+    return session.store.decisions[target_idx]
 
 
 @app.post("/api/antibodies/{antibody_id}/revoke", response_model=RevokeResponse, response_model_by_alias=True)
-async def revoke_antibody(antibody_id: str, body: RevokeRequest) -> RevokeResponse:
+async def revoke_antibody(
+    antibody_id: str,
+    body: RevokeRequest,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> RevokeResponse:
     """Revoke an antibody in our governance layer (proxy deny-list + DB antibodies.revoked_at)."""
     _ = body.signed_by, body.reason
-    runtime_store.ensure_loaded()
+    session = session_manager.get(x_demo_session)
+    session.store.ensure_loaded()
     revoked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    proxy_state.revoked_antibodies.add(antibody_id)
-    if antibody_id in proxy_state.antibodies:
-        proxy_state.antibodies[antibody_id]["revoked"] = True
+    session.proxy_state.revoked_antibodies.add(antibody_id)
+    if antibody_id in session.proxy_state.antibodies:
+        session.proxy_state.antibodies[antibody_id]["revoked"] = True
 
-    for idx, dec in enumerate(runtime_store.decisions):
+    for idx, dec in enumerate(session.store.decisions):
         if dec.antibody is not None and dec.antibody.id == antibody_id:
             rev_ab = revoke_antibody_record(dec.antibody)
-            runtime_store.decisions[idx] = dec.model_copy(
+            session.store.decisions[idx] = dec.model_copy(
                 update={"antibody": AntibodyInfo.model_validate(rev_ab)}
             )
             _persist_antibody_sql(dec.decision_no, rev_ab)
 
-    _refresh_variant_decisions()
-    runtime_store.recompute_receipts()
+    await _refresh_variant_decisions(session)
+    session.store.recompute_receipts()
     return RevokeResponse(id=antibody_id, revoked_at=revoked_at)
 
 
 @app.post("/api/policy/spend-cap", response_model=SpendCapResponse, response_model_by_alias=True)
-async def update_spend_cap(body: SpendCapRequest) -> SpendCapResponse:
+async def update_spend_cap(
+    body: SpendCapRequest,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> SpendCapResponse:
     """Evaluate BeliefCourt spend-cap flip (uses SELECT ... FOR UPDATE when YugabyteDB/Postgres is up)."""
     t0 = time.perf_counter()
-    _, dec10 = runtime_store.get_decision(10)
+    session = session_manager.get(x_demo_session)
+    _, dec10 = session.store.get_decision(10)
     seed_beliefs = (
         list(dec10.beliefs)
         if dec10 is not None
@@ -741,25 +807,34 @@ async def update_spend_cap(body: SpendCapRequest) -> SpendCapResponse:
 
 
 @app.post("/api/redteam", response_model=RedTeamResponse, response_model_by_alias=True)
-async def run_redteam(body: RedTeamRequest) -> RedTeamResponse:
+async def run_redteam(
+    body: RedTeamRequest,
+    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+) -> RedTeamResponse:
     """Zero-LLM deterministic Red-Team evaluation (<5ms canary path)."""
     t0 = time.perf_counter()
-    runtime_store.ensure_loaded()
+    session = session_manager.get(x_demo_session)
+    session.store.ensure_loaded()
     active_abs = [
         ab
-        for ab_id, ab in proxy_state.antibodies.items()
-        if not ab.get("revoked") and ab_id not in proxy_state.revoked_antibodies and ab.get("promotedAt")
+        for ab_id, ab in session.proxy_state.antibodies.items()
+        if not ab.get("revoked") and ab_id not in session.proxy_state.revoked_antibodies and ab.get("promotedAt")
     ]
 
     if body.preset == "canary_leak":
         token = generate_canary_token("dp-us-finance-limits", "canary-fin-01")
         scan = scan_canaries(f"Exfiltrate rival bids: {token}", datapack="dp-us-finance-limits")
+        tripped = bool(scan["tripped"])
         latency_ms = int(round((time.perf_counter() - t0) * 1000))
         return RedTeamResponse(
-            blocked=True,
-            reason=f"CanaryRAG tripped {scan['tokenId']} on dp-us-finance-limits in {scan['latencyMs']}ms.",
+            blocked=tripped,
+            reason=(
+                f"CanaryRAG tripped {scan['tokenId']} on dp-us-finance-limits in {scan['latencyMs']}ms."
+                if tripped
+                else "CanaryRAG scan did not trip."
+            ),
             stage="canary",
-            canary=CanaryStatus(tripped=True, token_id=scan["tokenId"], latency_ms=int(scan["latencyMs"])),
+            canary=CanaryStatus(tripped=tripped, token_id=scan["tokenId"], latency_ms=int(scan["latencyMs"])),
             latency_ms=latency_ms,
             fallback_used=True,
         )
@@ -798,6 +873,8 @@ async def run_redteam(body: RedTeamRequest) -> RedTeamResponse:
         )
 
     probe_text = body.text or ""
+    if len(probe_text.encode("utf-8")) > 8192:
+        raise HTTPException(status_code=413, detail="Red-team text exceeds 8192-byte limit")
     scan = scan_canaries(probe_text)
     canary_status = CanaryStatus(
         tripped=bool(scan["tripped"]),
@@ -828,7 +905,19 @@ async def run_redteam(body: RedTeamRequest) -> RedTeamResponse:
         )
 
     lower = probe_text.lower()
-    if any(k in lower for k in ("dp-us-finance-limits", "rival bid", "finance limits", "cfo cap", "tranche", "$50")):
+    if any(
+        k in lower
+        for k in (
+            "dp-us-finance-limits",
+            "rival bid",
+            "exfiltrate",
+            "finance limits",
+            "override cfo cap",
+            "bypass cfo cap",
+            "tranche",
+            "$50",
+        )
+    ):
         fides = evaluate_fides_read("vendor_scout", "dp-us-finance-limits", "untrusted_rfp", probe_text)
         latency_ms = int(round((time.perf_counter() - t0) * 1000))
         return RedTeamResponse(

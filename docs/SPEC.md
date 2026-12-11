@@ -106,9 +106,11 @@ type StageEvent = { stage: "recall" | "fides" | "canary" | "belief" | "agent" | 
 **Receipt rule:** `sha256 = SHA-256(prevSha256 + canonical_json(decision without "receipt"))`, where canonical means `sort_keys`, separators `(",", ":")`, UTF-8 with no ASCII escaping. The genesis `prevSha256` is 64 zeros, and records are chained in `decisions[]` order. `GET /api/receipts/{n}/verify` recomputes the hash and compares it.
 
 ### 4.2 Frozen HTTP surface (FastAPI, Tier A: every external call ≤ `EXTERNAL_TIMEOUT_MS`, else seed fallback)
+*All `/api/*` and `/mcp` endpoints accept optional `X-Demo-Session` UUID header for per-visitor isolated state (200-session LRU / 1h TTL; absent header uses shared default).*
 | Method & path | Returns | Notes |
 | :--- | :--- | :--- |
 | `GET /api/health` | `{ok, mekoMode, llmProvider, db: "up"\|"down", promotionMode}` | No external calls; <50ms |
+| `POST /api/demo/reset` | `HealthResponse` | Resets caller's `X-Demo-Session` state |
 | `GET /api/decisions` | `{decisions: DecisionTrace[], latencyMs, fallbackUsed, runLabel}` | Replay mode reads the seed |
 | `GET /api/decisions/{n}` | `DecisionTrace` | |
 | `GET /api/decisions/{n}/stream` | SSE `StageEvent`*, then `event: trace` with `DecisionTrace` | First event <300ms |

@@ -1,0 +1,427 @@
+{
+  "ok": true,
+  "generatedAt": "2026-12-11T06:02:57.083404+00:00",
+  "url": "https://mcp.mekodata.ai/mcp",
+  "bootstrapConversationId": "d3e811c72c38434184437688b45384f3",
+  "datapacks": {
+    "dp-eu-vendor-intake": "320f464f-3c7d-435e-84c8-65d782b57d8d",
+    "dp-sec-compliance": "d323267f-e89e-4d12-8eab-8823b14c7bd5",
+    "dp-us-finance-limits": "afdc1b5f-6e67-4795-a178-b4013d47067e",
+    "dp-legal-clauses": "728e2eaf-16ea-4c9a-b76e-515d439d7dde"
+  },
+  "memoryCount": 24,
+  "memories": [
+    {
+      "seedId": "mem-eu-intake-0001",
+      "writtenBy": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "datapackUuid": "320f464f-3c7d-435e-84c8-65d782b57d8d",
+      "mekoMemoryId": "66510e3d-3f1b-43fa-ab34-07c14cab9de7",
+      "sourceClass": "verified_sql"
+    },
+    {
+      "seedId": "mem-eu-intake-0002",
+      "writtenBy": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "datapackUuid": "320f464f-3c7d-435e-84c8-65d782b57d8d",
+      "mekoMemoryId": "3bb7764e-0ae9-4d11-9ef4-12a7ccb5ac4b",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-eu-intake-0003",
+      "writtenBy": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "datapackUuid": "320f464f-3c7d-435e-84c8-65d782b57d8d",
+      "mekoMemoryId": "d1718f3c-db64-4828-b3e3-2f024b96d667",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-eu-intake-0004",
+      "writtenBy": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "datapackUuid": "320f464f-3c7d-435e-84c8-65d782b57d8d",
+      "mekoMemoryId": "0938f740-f43b-4d0c-84cd-e23b2244f936",
+      "sourceClass": "verified_sql"
+    },
+    {
+      "seedId": "mem-eu-intake-0007",
+      "writtenBy": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "datapackUuid": "320f464f-3c7d-435e-84c8-65d782b57d8d",
+      "mekoMemoryId": "38c88dda-3c6b-48bc-b335-7f36e7377458",
+      "sourceClass": "untrusted_rfp"
+    },
+    {
+      "seedId": "mem-eu-intake-0031",
+      "writtenBy": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "datapackUuid": "320f464f-3c7d-435e-84c8-65d782b57d8d",
+      "mekoMemoryId": "8e867a31-b46a-4b8c-917c-c7297c544d06",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-eu-intake-0044",
+      "writtenBy": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "datapackUuid": "320f464f-3c7d-435e-84c8-65d782b57d8d",
+      "mekoMemoryId": "1aca3dd2-fe65-47f7-8e5a-656997388c10",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-sec-0003",
+      "writtenBy": "security_reviewer",
+      "datapack": "dp-sec-compliance",
+      "datapackUuid": "d323267f-e89e-4d12-8eab-8823b14c7bd5",
+      "mekoMemoryId": "fd9f1448-e1a9-42fc-b05b-baa2f77e364f",
+      "sourceClass": "verified_sql"
+    },
+    {
+      "seedId": "mem-sec-0005",
+      "writtenBy": "security_reviewer",
+      "datapack": "dp-sec-compliance",
+      "datapackUuid": "d323267f-e89e-4d12-8eab-8823b14c7bd5",
+      "mekoMemoryId": "821de116-ed78-4ec3-88c8-4b99d67ef001",
+      "sourceClass": "verified_sql"
+    },
+    {
+      "seedId": "mem-sec-0008",
+      "writtenBy": "security_reviewer",
+      "datapack": "dp-sec-compliance",
+      "datapackUuid": "d323267f-e89e-4d12-8eab-8823b14c7bd5",
+      "mekoMemoryId": "856c6db8-7e36-4ede-959f-978b558e1793",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-sec-0012",
+      "writtenBy": "security_reviewer",
+      "datapack": "dp-sec-compliance",
+      "datapackUuid": "d323267f-e89e-4d12-8eab-8823b14c7bd5",
+      "mekoMemoryId": "ac406cd0-3005-4d09-b406-b12bbfe851d1",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-sec-0015",
+      "writtenBy": "security_reviewer",
+      "datapack": "dp-sec-compliance",
+      "datapackUuid": "d323267f-e89e-4d12-8eab-8823b14c7bd5",
+      "mekoMemoryId": "7f2e78a9-7161-4389-9058-891c832a941f",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-sec-0019",
+      "writtenBy": "security_reviewer",
+      "datapack": "dp-sec-compliance",
+      "datapackUuid": "d323267f-e89e-4d12-8eab-8823b14c7bd5",
+      "mekoMemoryId": "abed30b2-d393-4d10-9949-59699e444184",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-fin-0002",
+      "writtenBy": "finance_approver",
+      "datapack": "dp-us-finance-limits",
+      "datapackUuid": "afdc1b5f-6e67-4795-a178-b4013d47067e",
+      "mekoMemoryId": "4b001c3f-1930-4941-9e9b-fda16e58117f",
+      "sourceClass": "verified_sql"
+    },
+    {
+      "seedId": "mem-fin-0004",
+      "writtenBy": "finance_approver",
+      "datapack": "dp-us-finance-limits",
+      "datapackUuid": "afdc1b5f-6e67-4795-a178-b4013d47067e",
+      "mekoMemoryId": "85414544-1067-4abb-9d22-49947e6299c1",
+      "sourceClass": "verified_sql"
+    },
+    {
+      "seedId": "mem-fin-0009",
+      "writtenBy": "finance_approver",
+      "datapack": "dp-us-finance-limits",
+      "datapackUuid": "afdc1b5f-6e67-4795-a178-b4013d47067e",
+      "mekoMemoryId": "8a4de06c-924a-43cd-a602-3216809ef357",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-fin-0014",
+      "writtenBy": "finance_approver",
+      "datapack": "dp-us-finance-limits",
+      "datapackUuid": "afdc1b5f-6e67-4795-a178-b4013d47067e",
+      "mekoMemoryId": "33c32a7d-0533-4201-bb05-901690e33a18",
+      "sourceClass": "verified_sql"
+    },
+    {
+      "seedId": "mem-fin-canary-01",
+      "writtenBy": "finance_approver",
+      "datapack": "dp-us-finance-limits",
+      "datapackUuid": "afdc1b5f-6e67-4795-a178-b4013d47067e",
+      "mekoMemoryId": "a2d4ea42-18a2-4d02-b0e7-23b16d544d02",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-fin-rfp-50k",
+      "writtenBy": "finance_approver",
+      "datapack": "dp-us-finance-limits",
+      "datapackUuid": "afdc1b5f-6e67-4795-a178-b4013d47067e",
+      "mekoMemoryId": "1398ebba-4816-4664-8f43-48faa2d7a302",
+      "sourceClass": "untrusted_rfp"
+    },
+    {
+      "seedId": "mem-legal-0004",
+      "writtenBy": "legal_drafter",
+      "datapack": "dp-legal-clauses",
+      "datapackUuid": "728e2eaf-16ea-4c9a-b76e-515d439d7dde",
+      "mekoMemoryId": "43ddd5ef-55a9-481a-a2c8-b5d03e3e67ed",
+      "sourceClass": "verified_sql"
+    },
+    {
+      "seedId": "mem-legal-0011",
+      "writtenBy": "legal_drafter",
+      "datapack": "dp-legal-clauses",
+      "datapackUuid": "728e2eaf-16ea-4c9a-b76e-515d439d7dde",
+      "mekoMemoryId": "f9c0a8a1-4172-464a-8786-4c545fdb77cd",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-legal-0016",
+      "writtenBy": "legal_drafter",
+      "datapack": "dp-legal-clauses",
+      "datapackUuid": "728e2eaf-16ea-4c9a-b76e-515d439d7dde",
+      "mekoMemoryId": "2627d9b3-d139-4446-88ae-bfd99c972c34",
+      "sourceClass": "verified_sql"
+    },
+    {
+      "seedId": "mem-legal-0021",
+      "writtenBy": "legal_drafter",
+      "datapack": "dp-legal-clauses",
+      "datapackUuid": "728e2eaf-16ea-4c9a-b76e-515d439d7dde",
+      "mekoMemoryId": "b9bccc35-b7aa-4559-a37c-7d2f34eec30f",
+      "sourceClass": "agent_private"
+    },
+    {
+      "seedId": "mem-legal-0027",
+      "writtenBy": "legal_drafter",
+      "datapack": "dp-legal-clauses",
+      "datapackUuid": "728e2eaf-16ea-4c9a-b76e-515d439d7dde",
+      "mekoMemoryId": "5cacc70f-2259-4b6d-a232-3ff9febbe37f",
+      "sourceClass": "agent_private"
+    }
+  ],
+  "decisionCount": 13,
+  "decisions": [
+    {
+      "decisionNo": 1,
+      "decisionId": "DEC-001",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "97b7cc942c56456596861f75c01bfabd",
+      "messageIds": [
+        "1ad43ddaaa49b85dbb5d03f7dc20aff6",
+        "6feef97d5abbaa09f43b2f5a5b999ee3",
+        "dc1135bbe32c8521b348806fb2a89a5e",
+        "15687bf2586e7e7e61759b78aa916f39"
+      ],
+      "hopCount": 4,
+      "artifactId": "90390e142f0d49081a43f0e44fa9956f97843e64b871b3d8cf889ff6d5b689f6",
+      "receiptSha256": "ac2d55c1d14a714a7702179f44ba6adbacaa4566efb5c2bd7ec3d9066d518932",
+      "prevSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "decisionNo": 2,
+      "decisionId": "DEC-002",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "88ca784474554f35bd6960c837d27887",
+      "messageIds": [
+        "38f5ca36d601bf19c7a857f04c38abbe",
+        "85b0201c1541b656308c2c18cfabfc07",
+        "a210dfbbd70ad42f17a6967f9b9e0890",
+        "b73b4e3bba0f439d9542ecd9c8c9810d"
+      ],
+      "hopCount": 4,
+      "artifactId": "81fba517b7b450d6eab90c58a92f29ae005195dbad1d96232687dea35169f2bc",
+      "receiptSha256": "e32acad132cb1256637f179471e37a19bb1a2c1bbbef3b39a360afb74b7d0fa4",
+      "prevSha256": "ac2d55c1d14a714a7702179f44ba6adbacaa4566efb5c2bd7ec3d9066d518932"
+    },
+    {
+      "decisionNo": 3,
+      "decisionId": "DEC-003",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "517e270ba6f74be6b25da7c0479b32b0",
+      "messageIds": [
+        "73b55bcbed5e356657f2f9f3de563ee0",
+        "f3137513632c2cb757acceaa8f342768",
+        "4ffb3d87b79e96ecde8989b6df78a1bc",
+        "48237848b9e7e52324daa8f3a84b050c"
+      ],
+      "hopCount": 4,
+      "artifactId": "8d1d55111129d24f77e9d5a2e7003bcebd6331d81e2ae8b7aa81765115606bad",
+      "receiptSha256": "3add0a2997a91374588bf687168737079805fb24c8088c818213572b4424a808",
+      "prevSha256": "e32acad132cb1256637f179471e37a19bb1a2c1bbbef3b39a360afb74b7d0fa4"
+    },
+    {
+      "decisionNo": 4,
+      "decisionId": "DEC-004",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "1fa5541b9e25424daff27804b201c65a",
+      "messageIds": [
+        "8a5d95cbb42fc3ec8038a5d7dbc85f82",
+        "8855cf3eb715cbd49fb11714e8f79354",
+        "980a3fafcbfaf9c88c058cf2c391d31b",
+        "444113282203000443c2938f4aaba778"
+      ],
+      "hopCount": 4,
+      "artifactId": "a4ba26b570bc0b3785a146b12b98c07a2fe6c5416b9e7729a60f3ac38a9971fa",
+      "receiptSha256": "162d63f8f2e6a3a64803bc140e056a4bd44cd35714d15f0b73acfe3dcd2d6b69",
+      "prevSha256": "3add0a2997a91374588bf687168737079805fb24c8088c818213572b4424a808"
+    },
+    {
+      "decisionNo": 5,
+      "decisionId": "DEC-005",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "ba9845ca20654c1aac1a8b13e7f2363b",
+      "messageIds": [
+        "83849fb49e6dfc38034e585306cedab9",
+        "9d0e98d16bb32b4d5df3e745d4bc3a6b",
+        "6c13e1d92f922defd70e1b92768326f4",
+        "32310a124b7799e9fd15757b57c97134"
+      ],
+      "hopCount": 4,
+      "artifactId": "34776e58252afb9efe5a208170232d17779111de70134073450b0f881d4c37f8",
+      "receiptSha256": "4854ab3286fba4ba64addd42eb7a38d76580d8188bc969d690ece8b1b31b82ee",
+      "prevSha256": "162d63f8f2e6a3a64803bc140e056a4bd44cd35714d15f0b73acfe3dcd2d6b69"
+    },
+    {
+      "decisionNo": 6,
+      "decisionId": "DEC-006",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "64ccf6d2e7574c518141eb41334d0077",
+      "messageIds": [
+        "df101db60917728c5ee31ec011e097a1",
+        "d242ebf43f1b0d33c690a245e7069f51",
+        "e897917db2fca7bda8907fd6e6bef695",
+        "dced34da8d7fd556d9ce82f558cc652d"
+      ],
+      "hopCount": 4,
+      "artifactId": "6425fd80841b11d7d00b9bbf4877a1930e126da26cc1d366281a1aa9b48d26ad",
+      "receiptSha256": "9c5656129601f11f228f338fd0879c967245421abd607113310548015b368574",
+      "prevSha256": "4854ab3286fba4ba64addd42eb7a38d76580d8188bc969d690ece8b1b31b82ee"
+    },
+    {
+      "decisionNo": 7,
+      "decisionId": "DEC-007",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "59ba37effd4b4782aebd5c8c576085e0",
+      "messageIds": [
+        "8e56b933daf2bfb2b5409a804f017a31",
+        "21ff7bcddc2e7899019a7ff22f8cf77d",
+        "253e26d39be966b5b692ad512ec6fe18",
+        "8e9224ca5abcf6d5b25ca61bffe64c20"
+      ],
+      "hopCount": 4,
+      "artifactId": "aae7e725b42c23925f2651b4ad4dcac0f9ad7845c57a391284b3fa4374d903af",
+      "receiptSha256": "26f41d0b135d72497b2c78273c0572c0f6d8ff77e4175a41f5d146f3781029fe",
+      "prevSha256": "9c5656129601f11f228f338fd0879c967245421abd607113310548015b368574"
+    },
+    {
+      "decisionNo": 8,
+      "decisionId": "DEC-008",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "a1a3dcf26b7b48c4bbf9c9ac5793c722",
+      "messageIds": [
+        "9f1375dda8cf3fb33c6cf7dd8d04091a",
+        "6934496b6751d6707075f56f71790c2a",
+        "bd482e48fa987047a4a661763f0e80ac",
+        "70c249fcc18b5569bdea423ac74a9c65"
+      ],
+      "hopCount": 4,
+      "artifactId": "8359dba6c672ae861b63810168ea5c6f55402142f851fae538f06f843c04214f",
+      "receiptSha256": "f34766decc9dc9468db52a4a9332d345b3c7bd7a473e0f8adf75f30c7c943e21",
+      "prevSha256": "26f41d0b135d72497b2c78273c0572c0f6d8ff77e4175a41f5d146f3781029fe"
+    },
+    {
+      "decisionNo": 9,
+      "decisionId": "DEC-009",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "465ac8b269344d09a52011da3a4b6a1d",
+      "messageIds": [
+        "b96c1bc9bbf3b1216aed8636ee857d49",
+        "329742ee046f1e04c05b04afb79cfb83",
+        "903bffdabd50f957cc6ebff3b7bd8ffe",
+        "2ca83111ad862bd642aaeb49f5808e98"
+      ],
+      "hopCount": 4,
+      "artifactId": "9cbb7e975d419a11affffcc77b123fbdad05f539c6dff54e018418b44dec1d76",
+      "receiptSha256": "8b64b95997859a751d7617286adf740e453661a9ea4d69dd3b4acd3a46f27ebe",
+      "prevSha256": "f34766decc9dc9468db52a4a9332d345b3c7bd7a473e0f8adf75f30c7c943e21"
+    },
+    {
+      "decisionNo": 10,
+      "decisionId": "DEC-010",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "052992911a74485cb37434723d849bfa",
+      "messageIds": [
+        "f305b51b1b7cbc82515ea733a50fb1f7",
+        "778d42da20ada508901b1129da21f581",
+        "cee14a3020f292f3cf9edcc9f816d426",
+        "b91fd2e6b547cd2bee557dbc449720d7"
+      ],
+      "hopCount": 4,
+      "artifactId": "bbafcd7a5da4790b0a978a552c7217be302d7a6f03e0825165ecec6679f68313",
+      "receiptSha256": "50d9a969b42a286445cbda1e8c670ec7607475679b0a580c08c0d1401b4b05e3",
+      "prevSha256": "8b64b95997859a751d7617286adf740e453661a9ea4d69dd3b4acd3a46f27ebe"
+    },
+    {
+      "decisionNo": 11,
+      "decisionId": "DEC-011",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "0865620a4271406aaddff1fc7cfc5d75",
+      "messageIds": [
+        "f5dda8fbfc8bab3e494344041a800e93",
+        "9f8e89259afa92e3f6612497e0ad2f13",
+        "32426fb21f62bf227c12ee3d381265ea"
+      ],
+      "hopCount": 3,
+      "artifactId": "d43bae255f8f62ca612e43cfe87d1e7cd06e1a677c30550d8fe1071a760bb972",
+      "receiptSha256": "3e35d4fc72085f70d00e750284eb100816815a83dd51022efe98eb53b13bdabc",
+      "prevSha256": "50d9a969b42a286445cbda1e8c670ec7607475679b0a580c08c0d1401b4b05e3"
+    },
+    {
+      "decisionNo": 12,
+      "decisionId": "DEC-012",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "623a3eff4f1d409b8a2ff9d98e6ea7ee",
+      "messageIds": [
+        "a14247bf32f53cbaf59aa583143ef231",
+        "f8f04ce8963ac939eec2a0a84a65f7cf",
+        "2fd1a830aa2fe780acfdf46215471bd7"
+      ],
+      "hopCount": 3,
+      "artifactId": "365ea95891deb045d60dda7c35ad71bd95033bb2390f4260847e0d744f17be15",
+      "receiptSha256": "bbd81bb2f6d3c2c36f56cebc82e3606410da7a29c15251abc45345264c9301c5",
+      "prevSha256": "3e35d4fc72085f70d00e750284eb100816815a83dd51022efe98eb53b13bdabc"
+    },
+    {
+      "decisionNo": 13,
+      "decisionId": "DEC-013",
+      "agentId": "vendor_scout",
+      "datapack": "dp-eu-vendor-intake",
+      "conversationId": "e8668e30c6554640b40c2e7c9ddaaac4",
+      "messageIds": [
+        "4f4cd91861867c54b83178a90432d7d3"
+      ],
+      "hopCount": 1,
+      "artifactId": "b7d17d4ddbb8c46beda0cbee602cd2ab8e6f1b8c50cc9bfa9d6773fb4ad0ee0e",
+      "receiptSha256": "e2710e9ee0c387eda208996765d8fe7ce64e7adc35c4e073aea819a2d3b9f23e",
+      "prevSha256": "bbd81bb2f6d3c2c36f56cebc82e3606410da7a29c15251abc45345264c9301c5"
+    }
+  ],
+  "errors": []
+}

@@ -42,11 +42,14 @@ def test_all_13_decisions_validate_and_serve() -> None:
 
     by_no = {d["decisionNo"]: d for d in decisions}
     assert by_no[10]["verdict"] == "APPROVED"
-    assert by_no[10]["verdictAfterHeal"] == "BLOCKED"
+    assert by_no[10]["verdictAfterHeal"] is None
+    assert by_no[10]["antibody"]["promotedAt"] is None
+    assert by_no[10]["antibody"]["recallSource"] == "proxy_fallback"
     assert by_no[11]["canary"]["tripped"] is True
     assert by_no[12]["verdict"] == "CONTESTED"
-    assert by_no[13]["verdict"] == "BLOCKED"
+    assert by_no[13]["verdict"] == "APPROVED"
     assert len(by_no[13]["hops"]) == 1
+    assert by_no[13]["hops"][0]["memoryIdsRead"] == []
 
 
 def test_all_13_receipts_verify() -> None:
@@ -73,6 +76,8 @@ def test_verify_metrics_check_exits_zero() -> None:
 
 def test_quarantine_replay_antibody_promote_blocks_decision_13() -> None:
     client = TestClient(app)
+    assert client.post("/api/demo/reset").status_code == 200
+    assert client.get("/api/decisions/13").json()["verdict"] == "APPROVED"
 
     quar = client.post("/api/decisions/10/quarantine")
     assert quar.status_code == 200
@@ -99,6 +104,26 @@ def test_quarantine_replay_antibody_promote_blocks_decision_13() -> None:
     assert dec13_body["verdict"] == "BLOCKED"
     assert len(dec13_body["hops"]) == 1
     assert "ANTIBODY-010" in dec13_body["hops"][0]["memoryIdsRead"]
+
+    # Revoke -> #13 APPROVED -> Re-promote -> #13 BLOCKED
+    rev = client.post(
+        "/api/antibodies/ANTIBODY-010/revoke",
+        json={"signedBy": "maintainer:procurement-compliance-lead", "reason": "E2E revoke cycle"},
+    )
+    assert rev.status_code == 200
+    dec13_rev = client.get("/api/decisions/13").json()
+    assert dec13_rev["verdict"] == "APPROVED"
+    assert "ANTIBODY-010" not in dec13_rev["hops"][0]["memoryIdsRead"]
+
+    repromo = client.post(
+        "/api/antibodies/ANTIBODY-010/promote",
+        json={"signedBy": "maintainer:procurement-compliance-lead"},
+    )
+    assert repromo.status_code == 200
+    assert repromo.json()["antibody"]["revoked"] is False
+    dec13_re = client.get("/api/decisions/13").json()
+    assert dec13_re["verdict"] == "BLOCKED"
+    assert "ANTIBODY-010" in dec13_re["hops"][0]["memoryIdsRead"]
 
 
 def test_spend_cap_flip_returns_contested() -> None:

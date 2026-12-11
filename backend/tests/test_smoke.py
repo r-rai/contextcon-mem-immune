@@ -96,7 +96,7 @@ def test_decisions_list_and_single_decision() -> None:
     dec10_json = dec10.json()
     assert dec10_json["decisionId"] == "DEC-010"
     assert dec10_json["verdict"] == "APPROVED"
-    assert dec10_json["verdictAfterHeal"] == "BLOCKED"
+    assert dec10_json["verdictAfterHeal"] is None
     assert len(dec10_json["hops"]) == 4
 
     missing = client.get("/api/decisions/999")

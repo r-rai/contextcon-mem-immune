@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "generatedAt": "2026-12-11T06:00:51.794641+00:00",
+  "url": "https://mcp.mekodata.ai/mcp",
+  "bootstrapConversationId": "d3e811c72c38434184437688b45384f3",
+  "datapacks": {
+    "dp-eu-vendor-intake": "320f464f-3c7d-435e-84c8-65d782b57d8d",
+    "dp-sec-compliance": "d323267f-e89e-4d12-8eab-8823b14c7bd5",
+    "dp-us-finance-limits": "afdc1b5f-6e67-4795-a178-b4013d47067e",
+    "dp-legal-clauses": "728e2eaf-16ea-4c9a-b76e-515d439d7dde"
+  },
+  "errors": []
+}
