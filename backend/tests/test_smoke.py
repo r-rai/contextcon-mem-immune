@@ -289,7 +289,7 @@ def test_p1_1_nullable_fields_require_explicit_keys() -> None:
     with pytest.raises(ValueError):
         DecisionTrace.model_validate(mutated_receipt)
 
-    dec10 = copy.deepcopy(raw["decisions"][1])
+    dec10 = copy.deepcopy(next(d for d in raw["decisions"] if d["decisionNo"] == 10))
     for ab_key in ("signature", "signedBy", "promotedAt"):
         mutated_ab = copy.deepcopy(dec10)
         mutated_ab["antibody"].pop(ab_key)
@@ -445,7 +445,7 @@ def test_step1a_engine_stubs_smoke() -> None:
     assert scan_canaries(f"leak {tok}", "dp-us-finance-limits")["tripped"] is True
 
     raw = json.loads((ROOT / "seed" / "demo-data.json").read_text(encoding="utf-8"))
-    dec10 = DecisionTrace.model_validate(raw["decisions"][1])
+    dec10 = DecisionTrace.model_validate(next(d for d in raw["decisions"] if d["decisionNo"] == 10))
     assert compute_wsms_blame(dec10, raw["memories"])["memoryId"] == "mem-eu-intake-0007"
 
     ab = mint_antibody(
@@ -458,5 +458,6 @@ def test_step1a_engine_stubs_smoke() -> None:
 
     eval_seed = evaluate_seed_decisions(raw)
     metrics = compute_seed_metrics(eval_seed)
-    assert metrics["totalDecisions"] == 3
+    assert metrics["totalDecisions"] == len(raw["decisions"])
+    assert metrics["totalDecisions"] >= 3
     assert evaluate_beliefs(dec10.beliefs, cap_usd=25000)["contested"] is True
