@@ -73,9 +73,12 @@ Step 0 runs first and alone. After step 1, steps 2–4 run in parallel, one work
 - Never drop: step 0 (E5 ping), step 1 (contracts + `test_contracts.py`), or the offline `replay` fallback.
 
 ## 6. Report-Back Block
-- **Commits made:**
-- **Gate (`bash scripts/verify.sh`) result:**
+- **Commits made:** `87a3857` (CP0 freeze merge), `8c0292b` (Step 0 E5 ping), `bae2da8` (Worker 1 backend contracts/skeleton/MekoClient/LLMClient), `98ee907` (Worker 2 frontend `contracts.ts` + Demo Mode), `93b23d2` (Worker 3 `test_contracts.py`, `quickstart.sh`, `tests.yml`), `9ff07b5` (Step 3 live DB/MiniMax/Gemini pings + logs), `5382372` (`docs/assets/cp1-demo-mode-1440x900.png`)
+- **Gate (`bash scripts/verify.sh`) result:** `==> VERIFY PASSED` (secret scan, placeholder scan, `frontend` `tsc --noEmit` + `next build` 4/4 static pages, `backend` `8 passed`, root `tests/` `3 passed`). Also passed: `MEKO_MODE=replay backend/.venv/bin/pytest -q` (`11 passed`), `npm --prefix frontend run build` (`exit 0`), `bash scripts/quickstart.sh` (`Verified 3 decisions [1, 10, 13] with fallbackUsed=True and runLabel='Recorded Run'` + `:3000` HTTP 200 -> `Quickstart PASSED`).
 - **E5 outcome (`found` per mode, per tool):**
-- **Items done / deferred:**
-- **Out-of-lock files touched:**
-- **Checkpoint `/usage` snapshot:**
+  - Meko Cloud (`mcp.mekodata.ai/mcp`, `ok: true`): `memory_search: false` (`1331ms`), `context_search: false` (`1321ms`), `memory_get_all(promoted=true): true` (`266ms`).
+  - Meko Local (`127.0.0.1:7777/mcp`, `meko 1.20261210.0`, `ok: true`): `memory_search: false` (`34ms`), `context_search: true` (`42ms`), `memory_get_all(promoted=true): true` (`4ms`).
+  - Plan of record locked: `recallSource: "proxy_fallback"` (SPEC §3 Mech 3d); no pivot.
+- **Items done / deferred:** Steps 0–6 implemented and verified (`docs/evidence/cp1-pings.json` has `ok: true` for `meko_cloud`, `meko_local`, `db`, and `minimax`). Deferred / CP1-allowed notes: Gemini ping returned HTTP 404 (`gemini-2.5-flash` deprecated for new users, recommends `gemini-3.5-flash-lite`; allowed at CP1 and logged in `docs/AGENT-LOG.md`); DB ping ran against local Docker `postgres:16-alpine` (7 §4.3 tables applied; hosted YugabyteDB Aeon deferred to CP2). MiniMax key prefix `sk-cp-` (len 125) logged in `docs/HANDOFF.md` `## Requests` for Claude to review/update `scripts/secret-patterns.txt`.
+- **Out-of-lock files touched:** `docs/evidence/cp1-pings.json` (explicit CP1-only exception in work order Step 0 & SPEC §4); all worker commits staged strictly inside SPEC §4 locks.
+- **Checkpoint `/usage` snapshot:** Antigravity Gemini 4 Neon (planning) + Gemini 4 Hydrogen (execution + 3 `/swarm` workers) + `flash` (`browser`); Claude Pro `/usage` to be captured at `rc-1` review.

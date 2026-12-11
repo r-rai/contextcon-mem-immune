@@ -3,9 +3,9 @@
 Keep this file under 60 lines (gate warns above 80 lines; never delete the required section headings). Append checkpoint usage, LLM spend, and milestone history to `docs/AGENT-LOG.md`.
 
 ## Current Milestone & Live Links
-- **Checkpoint / Phase:** CP1 in progress (Step 0 E5 PASS -> `recallSource: "proxy_fallback"` locked)
-- **Last Gate (`bash scripts/verify.sh`):** `VERIFY_FAST=1` PASS at CP0 freeze · **Tag:** none
-- **Active Work Order (`docs/plans/`):** `docs/plans/cp1-walking-skeleton.md` (step 0 done; steps 1–5 next via `/swarm`)
+- **Checkpoint / Phase:** CP1 COMPLETE — awaiting Claude `reviewer` at `rc-1` (do not start CP2)
+- **Last Gate (`bash scripts/verify.sh`):** Full `bash scripts/verify.sh` PASS + `pytest -q` (11 passed) + `scripts/quickstart.sh` PASS · **Tag:** `rc-1`
+- **Active Work Order (`docs/plans/`):** `docs/plans/cp1-walking-skeleton.md` (Report-Back Block filled; awaiting `reviewer`)
 - **Live / Demo Target:** must-have = offline `scripts/quickstart.sh` (`MEKO_MODE=replay`) + repo + <5 min video; hosted URL nice-to-have from CP2 (E1)
 - **Sponsor / Model API Ping:** Meko Cloud PASS (`memory_get_all(promoted=true)` found=true; `memory_search`/`context_search` found=false) · Meko Local PASS (`context_search`/`memory_get_all(promoted=true)` found=true; `memory_search` found=false) · DB PASS (local Docker `postgres:16-alpine` `SELECT 1` + 7 tables, 163ms) · MiniMax PASS (`MiniMax-M4`, 1967ms) · Gemini FAIL (HTTP 404 deprecated `gemini-2.5-flash`, allowed at CP1)
 
