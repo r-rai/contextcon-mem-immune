@@ -1,6 +1,23 @@
 export type AgentId = "vendor_scout" | "security_reviewer" | "finance_approver" | "legal_drafter";
 export type DatapackId = "dp-eu-vendor-intake" | "dp-sec-compliance" | "dp-us-finance-limits" | "dp-legal-clauses";
 export type SourceClass = "untrusted_rfp" | "agent_private" | "verified_sql"; // trust caps 0.45 / 0.70 / 0.95
+export type MekoMode = "cloud" | "local" | "replay";
+export type PromotionMode = "maintainer_signoff" | "auto";
+export type Verdict = "APPROVED" | "BLOCKED" | "CONTESTED" | "ESCALATED";
+
+export interface BeliefItem {
+  key: string;
+  value: number | string;
+  source: SourceClass;
+  trust: number;
+  status: "ACTIVE" | "CONTESTED" | "QUARANTINED";
+}
+
+export interface CanaryStatus {
+  tripped: boolean;
+  tokenId: string | null;
+  latencyMs: number;
+}
 
 export interface DecisionTrace {
   decisionNo: number;
@@ -9,8 +26,8 @@ export interface DecisionTrace {
   title: string;
   vendor: { name: string; region: string; tier: number; category: string; soc2: boolean };
   amountUsd: number;
-  verdict: "APPROVED" | "BLOCKED" | "CONTESTED" | "ESCALATED";
-  verdictAfterHeal: "APPROVED" | "BLOCKED" | "CONTESTED" | "ESCALATED" | null;
+  verdict: Verdict;
+  verdictAfterHeal: Verdict | null;
   hops: {
     hop: number;
     agent: AgentId;
@@ -24,14 +41,8 @@ export interface DecisionTrace {
     latencyMs: number;
     tokens: { input: number; output: number };
   }[];
-  beliefs: {
-    key: string;
-    value: number | string;
-    source: SourceClass;
-    trust: number;
-    status: "ACTIVE" | "CONTESTED" | "QUARANTINED";
-  }[];
-  canary: { tripped: boolean; tokenId: string | null; latencyMs: number };
+  beliefs: BeliefItem[];
+  canary: CanaryStatus;
   blame: { memoryId: string; score: number; plainEnglish: string } | null;
   quarantine: {
     memoryId: string;
@@ -44,7 +55,7 @@ export interface DecisionTrace {
     constraint: string;
     signature: string | null;
     signedBy: string | null;
-    promotionMode: "maintainer_signoff" | "auto";
+    promotionMode: PromotionMode;
     promotedAt: string | null;
     revoked: boolean;
     recallSource: "meko" | "proxy_fallback";
@@ -78,10 +89,10 @@ export type StageEvent = {
 
 export interface HealthResponse {
   ok: boolean;
-  mekoMode: string;
+  mekoMode: MekoMode;
   llmProvider: string;
   db: "up" | "down";
-  promotionMode: string;
+  promotionMode: PromotionMode;
 }
 
 export interface DecisionsResponse {
@@ -97,4 +108,44 @@ export interface ReceiptVerifyResponse {
   recomputedSha256: string;
   prevSha256: string;
   artifactId: string | null;
+}
+
+export interface PromoteRequest {
+  signedBy: string;
+}
+
+export interface RevokeRequest {
+  signedBy: string;
+  reason: string;
+}
+
+export interface RevokeResponse {
+  id: string;
+  revokedAt: string;
+}
+
+export interface SpendCapRequest {
+  capUsd: number;
+}
+
+export interface SpendCapResponse {
+  beliefs: BeliefItem[];
+  contested: boolean;
+  latencyMs: number;
+}
+
+export type RedTeamPreset = "canary_leak" | "waiver_variant" | "cap_bypass";
+
+export interface RedTeamRequest {
+  preset?: RedTeamPreset | null;
+  text?: string | null;
+}
+
+export interface RedTeamResponse {
+  blocked: boolean;
+  reason: string;
+  stage: string;
+  canary: CanaryStatus;
+  latencyMs: number;
+  fallbackUsed: boolean;
 }
