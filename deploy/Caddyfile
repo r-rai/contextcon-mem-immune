@@ -1,0 +1,13 @@
+memimmune.ravirai.in {
+    handle /api/* {
+        reverse_proxy mem-immune-backend:8000
+    }
+
+    handle /mcp {
+        reverse_proxy mem-immune-backend:8000
+    }
+
+    handle {
+        reverse_proxy mem-immune-frontend:3000
+    }
+}

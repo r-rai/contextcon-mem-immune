@@ -1,0 +1,30 @@
+services:
+  yb:
+    container_name: mem-immune-yb-local
+
+  yb-init:
+    container_name: mem-immune-yb-init-local
+
+  backend:
+    container_name: mem-immune-backend-local
+    environment:
+      MCP_PROXY_TOKEN: local-mcp-test-token
+      ANTIBODY_HMAC_KEY: mem-immune-demo-antibody-key-v1
+      CANARY_HMAC_KEY: mem-immune-demo-canary-key-v1
+    ports:
+      - "127.0.0.1:8080:8000"
+    networks:
+      mem_immune_private: {}
+      apps:
+        aliases:
+          - mem-immune-backend
+
+  frontend:
+    container_name: mem-immune-frontend-local
+    ports:
+      - "127.0.0.1:3080:3000"
+
+networks:
+  apps:
+    external: false
+    driver: bridge

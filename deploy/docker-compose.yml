@@ -1,0 +1,91 @@
+services:
+  yb:
+    image: yugabytedb/yugabyte:latest
+    container_name: mem-immune-yb
+    command: ["bin/yugabyted", "start", "--background=false"]
+    mem_limit: 2.5g
+    restart: unless-stopped
+    volumes:
+      - yb_data:/root/var
+    networks:
+      - mem_immune_private
+    healthcheck:
+      test: ["CMD-SHELL", "bin/ysqlsh -h $$(hostname -i) -p 5433 -U yugabyte -c 'SELECT 1' >/dev/null 2>&1 || postgres/bin/pg_isready -h $$(hostname -i) -p 5433 -U yugabyte >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 35s
+
+  yb-init:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    container_name: mem-immune-yb-init
+    restart: "no"
+    environment:
+      YB_HOST: yb
+      YB_PORT: "5433"
+      YB_DB: yugabyte
+      YB_USER: yugabyte
+      YB_PASSWORD: ${YB_PASSWORD:-memimmune_local_yb_pass}
+    command: ["python", "/app/deploy/init_db.py"]
+    depends_on:
+      yb:
+        condition: service_healthy
+    networks:
+      - mem_immune_private
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    container_name: mem-immune-backend
+    mem_limit: 1g
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MEKO_MODE: ${MEKO_MODE:-cloud}
+      DATABASE_URL: postgresql://yugabyte:${YB_PASSWORD:-memimmune_local_yb_pass}@yb:5433/yugabyte
+      MEKO_DATAPACK_MAP_FILE: /app/docs/evidence/rc3-meko-datapacks.json
+      PROMOTION_MODE: ${PROMOTION_MODE:-maintainer_signoff}
+      EXTERNAL_TIMEOUT_MS: ${EXTERNAL_TIMEOUT_MS:-10000}
+    depends_on:
+      yb-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    networks:
+      - mem_immune_private
+      - apps
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        BACKEND_URL: http://mem-immune-backend:8000
+    container_name: mem-immune-frontend
+    mem_limit: 1g
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://mem-immune-backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - apps
+
+volumes:
+  yb_data:
+
+networks:
+  mem_immune_private:
+    driver: bridge
+  apps:
+    external: true
