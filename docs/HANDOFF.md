@@ -5,8 +5,8 @@ Keep this file under 60 lines (gate warns above 80 lines; never delete the requi
 ## Current Milestone & Live Links
 - **Checkpoint / Phase:** rc-2 reviewed (2026-12-11): `reviewer` BLOCK (4 code P0s, **fixed by Claude** `b9dde75`), `judge-auditor` **54/100**. rc-3 order drafted; **Antigravity: merge `claude/hopeful-turing-e2ba45` into `main`, then start `docs/plans/rc3-meko-core.md`**
 - **Last Gate (`bash scripts/verify.sh`):** Full `bash scripts/verify.sh` PASS + `pytest -q` (`34 passed, 1 skipped` offline; live YB parity `1 passed` on `:5434`) + `verify_metrics.py --check` (`13/13` receipts) + `scripts/quickstart.sh` PASS · **Tag:** `rc-2`
-- **Active Work Order (`docs/plans/`):** `docs/plans/rc3-meko-core.md` (supersedes `cp2-immune-loop.md`; hosting = user's VPS; pending: D1(a) domain, D1(b) who deploys, D2 LICENSE type)
-- **Live / Demo Target:** hosted Demo Link + deck **required** (E1 settled from the verbatim Submission Guide; SPEC §1 + GOALS updated 2026-12-11) + offline `scripts/quickstart.sh` + <5 min video. Hosted URL: none yet (rc-3 Step 7)
+- **Active Work Order (`docs/plans/`):** `docs/plans/rc3-meko-core.md` (supersedes `cp2-immune-loop.md`; hosting = user's VPS at `memimmune.ravirai.in`, Claude deploys last after local gates; pending: D2 LICENSE type)
+- **Live / Demo Target:** hosted Demo Link + deck **required** (E1 settled from the verbatim Submission Guide; SPEC §1 + GOALS updated 2026-12-11) + offline `scripts/quickstart.sh` + <5 min video. Hosted URL: `memimmune.ravirai.in` reserved, not deployed (Claude deploys at rc-3 Step 7, last)
 - **Sponsor / Model API Ping:** YugabyteDB PASS (`PostgreSQL 15.12-YB-2026.1.3.2-b0`, `forUpdateOk` + `withRecursiveOk`, 7 tables) · MiniMax PASS (`MiniMax-M4`, 1310ms) · Gemini PASS (`gemini-3.8-flash`, 2596ms) · Meko Cloud E5 PASS (`distinct_cloud_users`, `memory_get_all_promoted found=true` -> `recallSource: "meko"` in Cloud, `"proxy_fallback"` offline)
 
 ## Active 3-Worker Swarm Locks (Prefer Antigravity `/swarm` with `workspace: "share"`)

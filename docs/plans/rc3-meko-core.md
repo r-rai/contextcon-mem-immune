@@ -39,7 +39,10 @@ Step 1a runs first (Worker 1, small). Steps 1–6 then run in parallel inside SP
   - Resources: 4 vCPU, 7.8 GiB RAM (5.7 GiB available), 84 GB disk free, Docker 29 + Compose v5.
   - **Shared box.** A `caddy` container already owns ports 80/443 and serves `forgebench.ravirai.in` (another hackathon's live demo, which **must stay up**) and `paperclip.ravirai.in`, on the external Docker network `apps`. `hermes` (~1 GB) also runs there.
   - DNS for `ravirai.in` is on Cloudflare (proxied A records).
-  - The domain is still open (the user will give one; e.g. `memimmune.ravirai.in`), and so is who deploys. Both block only Step 7.
+  - **Settled 2026-12-11:**
+    - The hostname is `memimmune.ravirai.in`. The user creates the proxied Cloudflare A record to `13.140.146.58`.
+    - **Claude deploys over SSH**, reusing the existing Caddy as was done for forgebench.
+    - Deployment is the **last step**: it happens only after the full build passes locally (Step 8's local gates), so nothing is public before then.
 - **D2 — LICENSE type** (blocks only the LICENSE file in Step 6). The recommendation is MIT.
 
 ### Design locks for this order (read before coding)
@@ -136,24 +139,25 @@ Step 1a runs first (Worker 1, small). Steps 1–6 then run in parallel inside SP
      - `VERIFY_SUBMIT=1 ./scripts/verify.sh` reports no missing-LICENSE or README-asset failure;
      - every link in the README resolves to a file in the repo;
      - the image dimensions are as stated.
-7. **[Worker 1 + Worker 2, after D1(a)(b) and after Steps 3 + 5 merge] Host it on the user's VPS** (closes P0-J6's Demo Link)
+7. **[Workers 1 + 2 write `deploy/`; Claude deploys, last, after Step 8's local gates pass] Host it on the user's VPS** (closes P0-J6's Demo Link)
    - Worker 1 writes `deploy/docker-compose.yml` with three services. **Do not add a Caddy service:** the VPS already runs one.
      - `yb`: `yugabytedb/yugabyte`, same image and tag as local; `mem_limit: 2.5g`; a named volume; `schema.sql` applied by a one-shot init; on a private network with no ports published.
      - `backend`: `uvicorn` with `MEKO_MODE=cloud`, `DATABASE_URL=postgresql://yugabyte:<pw>@yb:5433/yugabyte`, `MCP_PROXY_TOKEN` and `MEKO_DATAPACK_MAP_FILE`; `mem_limit: 1g`; healthcheck on `/api/health`; joins the private network **and** the external `apps` network.
      - `frontend`: `next start` with `BACKEND_URL=http://backend:8000`; `mem_limit: 1g`; joins `apps`.
    - Use distinct container names (`mem-immune-backend`, `mem-immune-frontend`, `mem-immune-yb`), because `apps` is shared with other projects.
    - The app lives in `~/apps/mem-immune/` on the VPS.
-   - **Caddy:** back up `~/apps/caddy/Caddyfile` first (`Caddyfile.bak-<timestamp>`), then add one site block for the D1 domain: `/api/*` and `/mcp` go to `mem-immune-backend:8000`, everything else to `mem-immune-frontend:3000`.
+   - **Caddy:** back up `~/apps/caddy/Caddyfile` first (`Caddyfile.bak-<timestamp>`), then add one site block for `memimmune.ravirai.in`: `/api/*` and `/mcp` go to `mem-immune-backend:8000`, everything else to `mem-immune-frontend:3000`.
      - Validate with `docker exec caddy caddy validate --config /etc/caddy/Caddyfile`, and only then reload with `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`.
      - Never edit or restart the other site blocks or containers. After the reload, `https://forgebench.ravirai.in` must still return 200.
-   - DNS: a Cloudflare A record for the D1 domain pointing at the VPS, proxied like the existing ones.
+   - DNS: the user's proxied Cloudflare A record `memimmune.ravirai.in` → `13.140.146.58`.
    - The RAM budget is ~4.5 GB against 5.7 GiB available. Stop `hermes` only if the user agrees and memory pressure shows; never stop `forgebench` or `caddy`. Every service gets `restart: unless-stopped`.
    - Secrets live in `deploy/.env` **on the VPS only** (gitignored; commit `deploy/.env.example` with every key listed). Never `scp` the local `.env`; copy only the keys `deploy/.env.example` lists. Set a strong YSQL password, even though the DB port is not exposed.
    - Hardening: the containers run as non-root where the image allows, and no new host ports are published. Claude could not read `ufw` status (it needs sudo), so the user checks it.
+   - Workers also prove the stack locally: `docker compose -f deploy/docker-compose.yml up -d --build`, then the click path on `localhost`. Workers do **not** SSH to the VPS.
    - `deploy/README.md` documents the steps: `git clone` → fill `deploy/.env` → `docker compose up -d --build` → smoke check. Deploying is pulling `main` and rebuilding; no build happens on a laptop.
    - Rehearse the 3-minute path twice from two browsers at once.
    - Exit gates:
-     - `curl -sI https://<domain>/` returns 200, `https://forgebench.ravirai.in` still returns 200, and `/api/health` reports the DB up on YugabyteDB;
+     - `curl -sI https://memimmune.ravirai.in/` returns 200, `https://forgebench.ravirai.in` still returns 200, and `/api/health` reports the DB up on YugabyteDB;
      - two concurrent sessions don't interfere (session B still sees #10 APPROVED after session A promotes);
      - `/mcp` without the token returns 401;
      - after `docker compose restart backend`, the demo still works;
@@ -164,6 +168,7 @@ Step 1a runs first (Worker 1, small). Steps 1–6 then run in parallel inside SP
    - Fill §6, keep `docs/HANDOFF.md` under 60 lines, and log `/usage` and spend in `docs/AGENT-LOG.md`.
    - Push `main`; both workflows must be green. Tag `rc-3`.
    - Exit gate: the `rc-3` tag is on a green CI commit. **Stop** for Claude `reviewer`; `judge-auditor` re-runs only if the user asks.
+   - **Order of the last steps:** Step 8 (local gates + local `docker compose` run, tag) → Claude review → Claude runs Step 7 (deploy to the VPS) from the reviewed commit → README line 1 + HANDOFF get the URL.
 
 ## 5. Cut Lines (If Time Runs Low)
 Cut in this order:
