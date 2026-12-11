@@ -103,4 +103,4 @@ VERIFY_FAST=1 bash scripts/verify.sh
 
 ## License
 
-License file to be added prior to final submission.
+MIT — see [LICENSE](LICENSE).

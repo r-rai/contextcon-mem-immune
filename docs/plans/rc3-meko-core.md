@@ -43,7 +43,7 @@ Step 1a runs first (Worker 1, small). Steps 1–6 then run in parallel inside SP
     - The hostname is `memimmune.ravirai.in`. The user creates the proxied Cloudflare A record to `13.140.146.58`.
     - **Claude deploys over SSH**, reusing the existing Caddy as was done for forgebench.
     - Deployment is the **last step**: it happens only after the full build passes locally (Step 8's local gates), so nothing is public before then.
-- **D2 — LICENSE type** (blocks only the LICENSE file in Step 6). The recommendation is MIT.
+- **D2 — LICENSE: MIT** (user decision 2026-12-11). Claude added `LICENSE` and updated the README License section; nothing left for workers.
 
 ### Design locks for this order (read before coding)
 - **Recall honesty.** `recallSource: "meko"` is set **only** when a live `memory_get_all(promoted=true)` call on the mapped intake datapack returned the antibody in that request. In every other case it is `"proxy_fallback"`, and that includes replay mode and the seed. Rows that `verify_metrics.py --write` writes in replay mode are therefore always `proxy_fallback`.
@@ -120,7 +120,6 @@ Step 1a runs first (Worker 1, small). Steps 1–6 then run in parallel inside SP
      5. the outcome.
    - Exit gates: `npm --prefix frontend run build` exits 0; `grep -n "MiniMax-M2.5" frontend/src` is empty.
 6. **[Worker 3] Docs honesty + README line 1** (closes P0-J5 and the rc-2 doc P1s)
-   - Add `LICENSE` (after D2).
    - Add `docs/DISCLOSURES.md`, covering:
      - the WSMS weights `9.5 / 1.0 / 0.25`, which are chosen constants; the method is "WSMS-inspired", not exact PODS '25;
      - the fixed KL `+2.1` bump in `belief_court.py`;
