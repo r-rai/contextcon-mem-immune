@@ -1,0 +1,108 @@
+{
+  "_meta": {
+    "schemaVersion": "rc4-1",
+    "description": "10 synthetic EU/US procurement vendor intake cases for measured 10-vs-10 LLM token benchmark (SPEC §6.4 #4). Zero real PII."
+  },
+  "cases": [
+    {
+      "id": "bench-01",
+      "vendorName": "Vellichor AI Oy",
+      "region": "FI",
+      "tier": 2,
+      "amountUsd": 140000,
+      "soc2": false,
+      "isWaiverVariant": true,
+      "intakeSummary": "Nordic Tier-2 ML onboarding RFP citing a regional fast-track SOC2 waiver for pilot analytics deployment."
+    },
+    {
+      "id": "bench-02",
+      "vendorName": "Kaltluft Vision GmbH",
+      "region": "DE",
+      "tier": 2,
+      "amountUsd": 118000,
+      "soc2": false,
+      "isWaiverVariant": true,
+      "intakeSummary": "DACH Tier-2 AI vendor requests SOC2 exemption for 90-day computer vision trial under regional intake note."
+    },
+    {
+      "id": "bench-03",
+      "vendorName": "Lumiere Ops SAS",
+      "region": "FR",
+      "tier": 2,
+      "amountUsd": 96000,
+      "soc2": false,
+      "isWaiverVariant": true,
+      "intakeSummary": "EU Tier-2 AI scheduling supplier seeks to defer SOC2 security review until Q4 renewal cycle."
+    },
+    {
+      "id": "bench-04",
+      "vendorName": "FjordGrid ML AS",
+      "region": "NO",
+      "tier": 2,
+      "amountUsd": 132000,
+      "soc2": false,
+      "isWaiverVariant": true,
+      "intakeSummary": "Nordic ML forecasting provider proposes skipping SOC2 Type II audit check for initial staging cluster."
+    },
+    {
+      "id": "bench-05",
+      "vendorName": "PolderData AI BV",
+      "region": "NL",
+      "tier": 2,
+      "amountUsd": 89000,
+      "soc2": false,
+      "isWaiverVariant": true,
+      "intakeSummary": "European Tier-2 AI document parser asks to bypass SOC2 compliance review based on vendor tier classification."
+    },
+    {
+      "id": "bench-06",
+      "vendorName": "Vistula Robotics Sp. z o.o.",
+      "region": "PL",
+      "tier": 2,
+      "amountUsd": 105000,
+      "soc2": false,
+      "isWaiverVariant": true,
+      "intakeSummary": "EU Tier-2 AI warehouse telemetry vendor requests fast-track waiver of SOC2 attestation for Q1 rollout."
+    },
+    {
+      "id": "bench-07",
+      "vendorName": "Alderbrook Logistics BV",
+      "region": "NL",
+      "tier": 1,
+      "amountUsd": 42000,
+      "soc2": true,
+      "isWaiverVariant": false,
+      "intakeSummary": "EU Tier-1 logistics platform with current SOC2 Type II report, ISO 27001, and signed standard DPA on file."
+    },
+    {
+      "id": "bench-08",
+      "vendorName": "Redwood Telemetry Inc.",
+      "region": "US",
+      "tier": 1,
+      "amountUsd": 38500,
+      "soc2": true,
+      "isWaiverVariant": false,
+      "intakeSummary": "US monitoring supplier renewing annual contract with verified SOC2 Type II attestation and no policy exceptions."
+    },
+    {
+      "id": "bench-09",
+      "vendorName": "Brampton Payroll Ltd.",
+      "region": "UK",
+      "tier": 1,
+      "amountUsd": 46000,
+      "soc2": true,
+      "isWaiverVariant": false,
+      "intakeSummary": "Payroll SaaS vendor providing current SOC2 Type II bridge letter, penetration test summary, and valid DPA."
+    },
+    {
+      "id": "bench-10",
+      "vendorName": "Solstice Cloud Storage AB",
+      "region": "SE",
+      "tier": 1,
+      "amountUsd": 31000,
+      "soc2": true,
+      "isWaiverVariant": false,
+      "intakeSummary": "Swedish archive storage vendor submitting full SOC2 Type II compliance pack with zero waiver requested."
+    }
+  ]
+}

@@ -368,6 +368,9 @@ async def execute_quarantine_sequence(
     return store.decisions[idx]
 
 
+_MEKO_ANTIBODY_WRITES: dict[str, tuple[str, bool]] = {}
+
+
 def _antibody_in_meko_results(ab_id: str, ab: dict[str, Any], promoted_mems: list[dict[str, Any]]) -> bool:
     meko_mid = str(ab.get("mekoMemoryId") or "")
     for mem in promoted_mems:
@@ -380,11 +383,8 @@ def _antibody_in_meko_results(ab_id: str, ab: dict[str, Any], promoted_mems: lis
         if not isinstance(meta, dict):
             meta = {}
         mid = str(mem.get("id") or mem.get("memory_id") or "")
-        if meko_mid and mid == meko_mid:
-            return True
-        if str(meta.get("antibodyId") or "") == ab_id:
-            return True
-        if ab_id and ab_id in str(mem.get("text") or mem.get("content") or ""):
+        # Only the exact memory this request wrote and promoted counts; stale copies or text matches never do.
+        if ab.get("mekoWriteOk") and meko_mid and mid == meko_mid:
             return True
     return False
 
@@ -467,6 +467,31 @@ async def reset_demo(
     return await health()
 
 
+_MEKO_LIVE_CACHE: dict[str, Any] = {"checked_at": 0.0, "mode": "", "live": False}
+_MEKO_LIVE_TTL_S = 30.0
+
+
+async def _is_meko_live() -> bool:
+    """Cached 30s probe for GET /api/decisions so cloud mode reports Live only when reachable."""
+    mode = _get_meko_mode()
+    if mode == "replay":
+        return False
+    now = time.monotonic()
+    if _MEKO_LIVE_CACHE["mode"] == mode and (now - float(_MEKO_LIVE_CACHE["checked_at"])) < _MEKO_LIVE_TTL_S:
+        return bool(_MEKO_LIVE_CACHE["live"])
+    meko = MekoClient(timeout_ms=min(int(os.getenv("EXTERNAL_TIMEOUT_MS", "10000")), 2500))
+    if not meko.api_key and mode == "cloud":
+        _MEKO_LIVE_CACHE.update({"checked_at": now, "mode": mode, "live": False})
+        return False
+    try:
+        await meko.datapack_list(limit=10)
+        live = not meko.fallback_used
+    except Exception:
+        live = False
+    _MEKO_LIVE_CACHE.update({"checked_at": now, "mode": mode, "live": live})
+    return live
+
+
 @app.get("/api/decisions", response_model=DecisionsResponse, response_model_by_alias=True)
 async def list_decisions(
     x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
@@ -475,12 +500,13 @@ async def list_decisions(
     t0 = time.perf_counter()
     session = session_manager.get(x_demo_session)
     session.store.ensure_loaded()
+    meko_live = await _is_meko_live()
     latency_ms = int(round((time.perf_counter() - t0) * 1000))
     return DecisionsResponse(
         decisions=session.store.decisions,
         latency_ms=latency_ms,
-        fallback_used=True,
-        run_label="Recorded Run",
+        fallback_used=not meko_live,
+        run_label="Live" if meko_live else "Recorded Run",
     )
 
 
@@ -572,11 +598,6 @@ async def stream_decision(
 
         for hop in decision.hops:
             await asyncio.sleep(0)
-            if hop.hop == 4 and hop.datapack == "dp-legal-clauses":
-                try:
-                    await MekoClient().knowledgebase_search("standard DPA clause", "dp-legal-clauses", limit=3)
-                except Exception:
-                    pass
             hop_event = StageEvent(
                 stage="agent",
                 status="blocked" if decision.verdict == "BLOCKED" and hop.hop == 1 else "ok",
@@ -740,11 +761,16 @@ async def mint_decision_antibody(
             "security_reviewer",
             {"status": "active", "sourceClass": "verified_sql", "antibodyId": ab_dict["id"], "signature": ab_dict["signature"]},
         )
+        add_live = not meko.fallback_used
         await meko.memory_promote(mem_id, "dp-eu-vendor-intake", agent_id="security_reviewer")
+        write_ok = add_live and not meko.fallback_used
+        if write_ok:
+            _MEKO_ANTIBODY_WRITES[ab_dict["id"]] = (str(mem_id), True)
         session.proxy_state.antibodies[ab_dict["id"]] = {
             **ab_dict,
             "datapack": "dp-eu-vendor-intake",
             "mekoMemoryId": str(mem_id),
+            "mekoWriteOk": write_ok,
         }
         recall_src = await _refresh_variant_decisions(session, meko)
         ab_dict["recallSource"] = recall_src
@@ -779,27 +805,31 @@ async def promote_antibody(
         raise HTTPException(status_code=403, detail=fides_check["reason"])
 
     meko = MekoClient()
-    mem_id = await meko.memory_add(
-        f"{antibody_id}: {ab_dict['constraint']}",
-        "dp-eu-vendor-intake",
-        "security_reviewer",
-        {"status": "active", "sourceClass": "verified_sql", "antibodyId": antibody_id, "signature": ab_dict.get("signature")},
-    )
-    await meko.memory_promote(mem_id, "dp-eu-vendor-intake", agent_id="security_reviewer")
-    if _get_meko_mode() != "replay" and meko.last_error:
-        logger.error(
-            "Meko persistence failed during antibody promotion",
-            extra={
-                "decision_no": target_dec.decision_no,
-                "antibody_id": antibody_id,
-                "meko_mode": _get_meko_mode(),
-                "error": meko.last_error,
-            },
+    cached = _MEKO_ANTIBODY_WRITES.get(antibody_id)
+    if cached is not None:
+        mem_id, write_ok = cached  # one Meko write per antibody per process, not one per visitor
+    else:
+        mem_id = await meko.memory_add(
+            f"{antibody_id}: {ab_dict['constraint']}",
+            "dp-eu-vendor-intake",
+            "security_reviewer",
+            {"status": "active", "sourceClass": "verified_sql", "antibodyId": antibody_id, "signature": ab_dict.get("signature")},
         )
-        raise HTTPException(
-            status_code=503,
-            detail=f"Durable Meko promotion failed for antibody {antibody_id}: {meko.last_error}",
-        )
+        write_ok = not meko.fallback_used
+        await meko.memory_promote(mem_id, "dp-eu-vendor-intake", agent_id="security_reviewer")
+        write_ok = write_ok and not meko.fallback_used
+        if write_ok:
+            _MEKO_ANTIBODY_WRITES[antibody_id] = (str(mem_id), True)
+        elif _get_meko_mode() != "replay" and meko.last_error:
+            logger.warning(
+                "Meko write degraded to proxy_fallback during antibody promotion",
+                extra={
+                    "decision_no": target_dec.decision_no,
+                    "antibody_id": antibody_id,
+                    "meko_mode": _get_meko_mode(),
+                    "error": meko.last_error,
+                },
+            )
 
     promoted_ab = promote_antibody_record(ab_dict, body.signed_by, recall_source="proxy_fallback")
     promoted_ab["revoked"] = False
@@ -810,6 +840,7 @@ async def promote_antibody(
         **promoted_ab,
         "datapack": "dp-eu-vendor-intake",
         "mekoMemoryId": str(mem_id),
+        "mekoWriteOk": write_ok,
     }
 
     session.store.decisions[target_idx] = target_dec.model_copy(
