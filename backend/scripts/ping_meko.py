@@ -19,7 +19,7 @@ import json
 import os
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -263,7 +263,7 @@ def _resolve_local_token() -> str | None:
 
 
 async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
-    captured_at = datetime.now(timezone.utc).isoformat()
+    captured_at = datetime.now(UTC).isoformat()
     if mode == "cloud":
         url = os.getenv("MEKO_MCP_URL", "https://mcp.mekodata.ai/mcp").strip()
         token_a = os.getenv("MEKO_API_KEY", "").strip()
@@ -496,7 +496,7 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
 
     return {
         "ok": overall_ok,
-        "capturedAt": datetime.now(timezone.utc).isoformat(),
+        "capturedAt": datetime.now(UTC).isoformat(),
         "mode": mode,
         "url": url,
         "identityMode": identity_mode,
@@ -523,7 +523,7 @@ async def main_async(modes: list[str], output_path: Path) -> int:
         except json.JSONDecodeError:
             existing = {}
 
-    existing["generatedAt"] = datetime.now(timezone.utc).isoformat()
+    existing["generatedAt"] = datetime.now(UTC).isoformat()
     for m in modes:
         res = await run_e5_for_mode(m, timeout_s=timeout_s)
         existing[f"meko_{m}"] = res

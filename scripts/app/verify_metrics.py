@@ -14,7 +14,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -282,7 +282,7 @@ def _compute_metrics_payload(
     return {
         "schemaVersion": seed_dict.get("_meta", {}).get("schemaVersion", "cp0-1"),
         "mekoMode": "replay",
-        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generatedAt": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "totalDecisions": int(base["totalDecisions"]),
         "canaryTrips": canary_trips,
         "canaryAttempts": canary_attempts,

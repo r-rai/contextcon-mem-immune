@@ -14,7 +14,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +51,7 @@ def describe_key_prefix(key: str) -> dict[str, Any]:
 def ping_database(database_url: str, schema_path: Path, timeout_s: float) -> dict[str, Any]:
     """Execute SELECT 1, version check, FOR UPDATE, WITH RECURSIVE, and schema.sql."""
     t0 = time.perf_counter()
-    captured_at = datetime.now(timezone.utc).isoformat()
+    captured_at = datetime.now(UTC).isoformat()
     if not database_url:
         return {
             "ok": False,
@@ -155,7 +155,7 @@ async def run_pings(output_path: Path, targets: set[str]) -> int:
         except json.JSONDecodeError:
             existing = {}
 
-    existing["generatedAt"] = datetime.now(timezone.utc).isoformat()
+    existing["generatedAt"] = datetime.now(UTC).isoformat()
 
     if "db" in targets:
         db_res = ping_database(database_url, DEFAULT_SCHEMA, timeout_s=timeout_ms / 1000.0)
@@ -177,7 +177,7 @@ async def run_pings(output_path: Path, targets: set[str]) -> int:
         )
         existing["minimax"] = {
             "ok": mm_res["ok"],
-            "capturedAt": datetime.now(timezone.utc).isoformat(),
+            "capturedAt": datetime.now(UTC).isoformat(),
             "latencyMs": mm_res["latencyMs"],
             "requestedModel": llm.minimax_model,
             "model": mm_res["model"],
@@ -201,7 +201,7 @@ async def run_pings(output_path: Path, targets: set[str]) -> int:
         )
         existing["gemini"] = {
             "ok": gem_res["ok"],
-            "capturedAt": datetime.now(timezone.utc).isoformat(),
+            "capturedAt": datetime.now(UTC).isoformat(),
             "latencyMs": gem_res["latencyMs"],
             "requestedModel": llm.gemini_model,
             "model": gem_res["model"],
