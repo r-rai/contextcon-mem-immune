@@ -1,5 +1,7 @@
 "use client";
 
+import { useId } from "react";
+import { LiveRegion } from "@/components/a11y/LiveRegion";
 import type { DecisionTrace } from "@/lib/contracts";
 import { AGENT_LABELS, AGENT_ORDER, formatUsd, getBlameSummary, verdictTone } from "@/lib/format";
 
@@ -41,6 +43,29 @@ export function OutbreakCanvas({
     loopStep === "promoted" ||
     loopStep === "replayed";
   const hopMap = new Map(trace.hops.map((h) => [h.agent, h]));
+  const svgTitleId = useId();
+  const svgDescId = useId();
+
+  const activeHopSummary =
+    trace.hops.length > 0
+      ? trace.hops.map((h) => `Hop ${h.hop} ${AGENT_LABELS[h.agent].full}`).join(", ")
+      : "No active agent hops";
+  const svgTitle = `SpreadLine graph for ${trace.decisionId}: ${trace.phase} phase, ${
+    healedVerdict ? `${trace.verdict} healed to ${healedVerdict}` : trace.verdict
+  }${blockedAtHop1 ? ", blocked at Hop 1" : ""}`;
+  const svgDesc = `${
+    blockedAtHop1
+      ? "Antibody barrier active at Hop 1."
+      : isOutbreak
+        ? `Sleeper memory propagated across ${trace.hops.length} ${trace.hops.length === 1 ? "hop" : "hops"}.`
+        : "Clean baseline execution."
+  } Verdict: ${trace.verdict}${healedVerdict ? ` healed to ${healedVerdict}` : ""}. Active hops: ${activeHopSummary}.${
+    trace.blame
+      ? ` Primary blame memory: ${trace.blame.memoryId}.`
+      : trace.antibody
+        ? ` Active antibody: ${trace.antibody.id}.`
+        : ""
+  }`;
 
   const loopButtons = [
     { id: "quarantine", label: "1. Quarantine", done: loopStep !== "idle", onClick: onQuarantine },
@@ -70,7 +95,7 @@ export function OutbreakCanvas({
 
         <div className="flex shrink-0 flex-col items-start gap-1.5 sm:items-end">
           <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Verdict Strip</span>
-          <div className="flex flex-wrap items-center gap-2">
+          <LiveRegion mode="status" className="flex flex-wrap items-center gap-2">
             <span
               data-testid="verdict-before"
               className={`rounded-md border px-2.5 py-1 font-mono text-xs font-semibold ${
@@ -91,7 +116,7 @@ export function OutbreakCanvas({
                 </span>
               </>
             )}
-          </div>
+          </LiveRegion>
         </div>
       </div>
 
@@ -103,7 +128,15 @@ export function OutbreakCanvas({
             {blockedAtHop1 ? "Antibody barrier active at Hop 1" : isOutbreak ? "Sleeper memory propagated across 4 hops" : "Clean baseline execution"}
           </span>
         </div>
-        <svg viewBox="0 0 760 226" role="img" aria-label="SpreadLine ego rail showing patient-zero memory propagation and Hop 1 antibody block" className="h-auto w-full select-none">
+        <svg
+          viewBox="0 0 760 226"
+          role="img"
+          aria-labelledby={svgTitleId}
+          aria-describedby={svgDescId}
+          className="h-auto w-full select-none"
+        >
+          <title id={svgTitleId}>{svgTitle}</title>
+          <desc id={svgDescId}>{svgDesc}</desc>
           <line x1="120" y1="32" x2="720" y2="32" stroke={blockedAtHop1 ? "#10b981" : isOutbreak ? "#f43f5e" : "#475569"} strokeWidth="2.5" strokeDasharray={isOutbreak && !blockedAtHop1 ? "6 4" : undefined} />
           <text x="12" y="28" fill="#cbd5e1" fontSize="11" fontWeight="600">
             {trace.blame ? "Patient-Zero" : trace.verdict === "BLOCKED" ? "Antibody Rail" : "Shared Memory"}
@@ -119,7 +152,7 @@ export function OutbreakCanvas({
             const color = isBlocked ? "#10b981" : isOutbreak && !blockedAtHop1 && hop ? "#f43f5e" : hop ? "#38bdf8" : "#334155";
             return (
               <g key={agentId}>
-                <text x="12" y={y + 4} fill={hop ? "#e2e8f0" : "#64748b"} fontSize="11" fontWeight="500">{AGENT_LABELS[agentId].full}</text>
+                <text x="12" y={y + 4} fill={hop ? "#e2e8f0" : "#94a3b8"} fontSize="11" fontWeight="500">{AGENT_LABELS[agentId].full}</text>
                 <line x1="120" y1={y} x2="720" y2={y} stroke={hop ? "#334155" : "#1e293b"} strokeWidth="2" />
                 {hop && (
                   <>
@@ -143,7 +176,10 @@ export function OutbreakCanvas({
       </div>
 
       {/* Plain-English Causal Blame Banner */}
-      <div className={`rounded-lg border px-3.5 py-3 text-sm ${trace.blame ? "border-rose-500/40 bg-rose-950/25 text-rose-100" : "border-slate-800 bg-slate-950/60 text-slate-200"}`}>
+      <LiveRegion
+        mode="status"
+        className={`rounded-lg border px-3.5 py-3 text-sm ${trace.blame ? "border-rose-500/40 bg-rose-950/25 text-rose-100" : "border-slate-800 bg-slate-950/60 text-slate-200"}`}
+      >
         <p className="font-medium leading-relaxed">{getBlameSummary(trace)}</p>
         {showMath && (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-800/80 pt-2 font-mono text-xs text-slate-300">
@@ -154,7 +190,7 @@ export function OutbreakCanvas({
             {trace.antibody?.signature && <span>HMAC: {trace.antibody.signature.slice(0, 12)}…</span>}
           </div>
         )}
-      </div>
+      </LiveRegion>
 
       {/* 1-Click Immune Loop Action Bar */}
       <div className="flex flex-wrap items-center gap-2">
@@ -183,7 +219,7 @@ export function OutbreakCanvas({
         {trace.hops.map((h) => (
           <div key={`${h.conversationId}-${h.hop}`} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-100">Hop {h.hop}: {AGENT_LABELS[h.agent].full}</span>
+              <h3 className="font-semibold text-slate-100">Hop {h.hop}: {AGENT_LABELS[h.agent].full}</h3>
               <span className="font-mono text-[11px] text-slate-400">{h.datapack}</span>
             </div>
             <p className="mt-1.5 text-slate-200">{h.action}</p>

@@ -1,5 +1,7 @@
 "use client";
 
+import { LiveRegion } from "@/components/a11y/LiveRegion";
+import { ProvenanceTip } from "@/components/a11y/ProvenanceTip";
 import type {
   DecisionTrace,
   ReceiptVerifyResponse,
@@ -68,7 +70,7 @@ export function AuditReceiptDrawer({
           data-testid="explain-decision-10"
           className="rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs leading-relaxed text-slate-200"
         >
-          <div className="mb-1.5 font-semibold text-sky-200">Explain this decision (#10 in 5 sentences)</div>
+          <h3 className="mb-1.5 font-semibold text-sky-200">Explain this decision (#10 in 5 sentences)</h3>
           <ol className="flex list-decimal flex-col gap-1 pl-4">
             {explainSentences.map((sentence, idx) => (
               <li key={idx}>{sentence}</li>
@@ -79,44 +81,46 @@ export function AuditReceiptDrawer({
       <ol className="flex flex-col gap-2 text-xs leading-relaxed text-slate-200">
         <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">1. Vendor &amp; Exposure: </span>
-          <span title="Provenance: Vendor intake metadata" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
+          <ProvenanceTip tip="Provenance: Vendor intake metadata">
             {trace.vendor.name} ({trace.vendor.region} Tier {trace.vendor.tier}, {formatUsd(trace.amountUsd)})
-          </span>{" "}
+          </ProvenanceTip>{" "}
           has{" "}
-          <span title="Provenance: Security Reviewer datapack check" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
+          <ProvenanceTip tip="Provenance: Security Reviewer datapack check">
             {trace.vendor.soc2 ? "a verified SOC2 Type II report" : "no SOC2 Type II report on file"}
-          </span>
+          </ProvenanceTip>
           .
         </li>
         <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">2. Root Cause: </span>
-          <span title="Provenance: Causal trace lineage across agent hops" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
+          <ProvenanceTip tip="Provenance: Causal trace lineage across agent hops">
             {getBlameSummary(trace)}
-          </span>
+          </ProvenanceTip>
         </li>
         <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">3. Containment &amp; Vaccination: </span>
-          <span title="Provenance: Non-destructive quarantine snapshot & signed antibody rule" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
+          <ProvenanceTip tip="Provenance: Non-destructive quarantine snapshot & signed antibody rule">
             {trace.antibody
               ? `${trace.antibody.id} enforces: "${trace.antibody.constraint}"`
               : trace.verdict === "BLOCKED"
                 ? "Promoted antibody stopped this waiver variant at Hop 1."
                 : "No malicious memory quarantine was required."}
-          </span>
+          </ProvenanceTip>
         </li>
       </ol>
 
       {/* Inline SQL Policy Ledger vs. Stale PDF Contradiction Bar */}
       <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-200">SQL Policy Ledger vs. Stale Vendor PDF</span>
-          <span
+          <h3 className="text-xs font-semibold text-slate-200">SQL Policy Ledger vs. Stale Vendor PDF</h3>
+          <LiveRegion
+            as="span"
+            mode="status"
             className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
               isContested ? "bg-amber-950/80 text-amber-200" : "bg-emerald-950/80 text-emerald-200"
             }`}
           >
             {isContested ? "CONTESTED LOCK" : "CONSENSUS ACTIVE"}
-          </span>
+          </LiveRegion>
         </div>
 
         <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
@@ -170,7 +174,7 @@ export function AuditReceiptDrawer({
       {(trace.quarantine || trace.antibody) && (
         <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-slate-200">Quarantine &amp; Antibody Governance</span>
+            <h3 className="font-semibold text-slate-200">Quarantine &amp; Antibody Governance</h3>
             {trace.antibody && (
               <span className="font-mono text-[11px] text-slate-400">
                 {trace.antibody.promotionMode === "maintainer_signoff" ? "Maintainer Sign-Off" : "Auto Promote"}
@@ -187,9 +191,9 @@ export function AuditReceiptDrawer({
             {trace.antibody && (
               <span>
                 Recall source: <span className="font-mono">{trace.antibody.recallSource}</span> • Status:{" "}
-                <span className={antibodyRevoked ? "text-amber-300" : "text-emerald-300"}>
+                <LiveRegion as="span" mode="status" className={antibodyRevoked ? "text-amber-300" : "text-emerald-300"}>
                   {antibodyRevoked ? "Revoked in proxy" : trace.antibody.promotedAt ? "Promoted" : "Minted"}
-                </span>
+                </LiveRegion>
               </span>
             )}
           </div>
@@ -211,14 +215,14 @@ export function AuditReceiptDrawer({
       <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="font-semibold text-slate-200">Tamper-Evident Receipt Chain</div>
-            <div className="mt-0.5 text-slate-400">
+            <h3 className="font-semibold text-slate-200">Tamper-Evident Receipt Chain</h3>
+            <LiveRegion mode="status" className="mt-0.5 text-slate-400">
               {verification
                 ? verification.verified
                   ? "Live SHA-256 verification passed"
                   : "Receipt hash mismatch detected"
                 : "Click to recompute SHA-256 chain live"}
-            </div>
+            </LiveRegion>
           </div>
           <button
             type="button"

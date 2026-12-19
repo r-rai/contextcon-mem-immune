@@ -1,7 +1,62 @@
 @import "tailwindcss";
 
+:root {
+  --a11y-focus-ring: #34d399;
+  --a11y-control-border: #64748b;
+}
+
 body {
   background-color: #090d16;
   color: #e2e8f0;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
+
+:where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible,
+.a11y-focus-ring:focus-visible {
+  outline: 2px solid var(--a11y-focus-ring);
+  outline-offset: 2px;
+}
+
+.a11y-control-border {
+  border-color: var(--a11y-control-border);
+}
+
+.a11y-control-border:focus-visible {
+  border-color: var(--a11y-focus-ring);
+}
+
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0.5rem 0.875rem;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+  border-radius: 0.5rem;
+  border: 2px solid var(--a11y-focus-ring);
+  background-color: #020617;
+  color: #f8fafc;
+  font-size: 0.75rem;
+  font-weight: 600;
+  outline: 2px solid var(--a11y-focus-ring);
+  outline-offset: 2px;
+}
+
