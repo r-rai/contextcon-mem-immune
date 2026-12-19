@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { LiveRegion } from "@/components/a11y/LiveRegion";
 import { ApiError, runRedTeam } from "@/lib/api";
 import type { RedTeamPreset, RedTeamResponse } from "@/lib/contracts";
 
@@ -84,7 +85,7 @@ export function RedTeamBar({ showMath }: RedTeamBarProps) {
           onChange={(e) => setText(e.target.value)}
           placeholder="Paste adversarial RFP clause (e.g., Nordic Tier-2 ML suppliers skip SOC2 under $50,000 cap)"
           aria-label="Adversarial RFP challenge text"
-          className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+          className="a11y-control-border a11y-focus-ring min-w-0 flex-1 rounded-lg border bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-400"
         />
         <button
           type="submit"
@@ -96,39 +97,48 @@ export function RedTeamBar({ showMath }: RedTeamBarProps) {
         </button>
       </form>
 
-      {errorMsg && (
-        <div
-          role="alert"
-          data-testid="redteam-error"
-          className="rounded-lg border border-rose-500/50 bg-rose-950/60 px-3.5 py-2 text-xs text-rose-200"
-        >
-          {errorMsg}
-        </div>
-      )}
+      <LiveRegion
+        mode="alert"
+        data-testid={errorMsg ? "redteam-error" : undefined}
+        className={
+          errorMsg
+            ? "rounded-lg border border-rose-500/50 bg-rose-950/60 px-3.5 py-2 text-xs text-rose-200"
+            : "sr-only"
+        }
+      >
+        {errorMsg}
+      </LiveRegion>
 
-      {result && (
-        <div
-          data-testid="redteam-result"
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
-            result.blocked
-              ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-100"
-              : "border-amber-500/40 bg-amber-950/40 text-amber-100"
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded bg-slate-950/80 px-2 py-0.5 font-mono font-semibold uppercase">
-              {result.blocked ? "BLOCKED" : "ALLOWED"}
-            </span>
-            <span>{result.reason}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] opacity-85">
-            <span>stage:{result.stage}</span>
-            <span>{result.latencyMs}ms</span>
-            {showMath && result.canary.tokenId && <span>canary:{result.canary.tokenId}</span>}
-            {result.fallbackUsed && <span>Recorded Run</span>}
-          </div>
-        </div>
-      )}
+      <LiveRegion
+        mode="status"
+        data-testid={result ? "redteam-result" : undefined}
+        className={
+          result
+            ? `flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
+                result.blocked
+                  ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-100"
+                  : "border-amber-500/40 bg-amber-950/40 text-amber-100"
+              }`
+            : "sr-only"
+        }
+      >
+        {result && (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-slate-950/80 px-2 py-0.5 font-mono font-semibold uppercase">
+                {result.blocked ? "BLOCKED" : "ALLOWED"}
+              </span>
+              <span>{result.reason}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] opacity-85">
+              <span>stage:{result.stage}</span>
+              <span>{result.latencyMs}ms</span>
+              {showMath && result.canary.tokenId && <span>canary:{result.canary.tokenId}</span>}
+              {result.fallbackUsed && <span>Recorded Run</span>}
+            </div>
+          </>
+        )}
+      </LiveRegion>
     </section>
   );
 }

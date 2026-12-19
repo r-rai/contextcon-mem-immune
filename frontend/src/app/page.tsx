@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AuditReceiptDrawer } from "@/components/AuditReceiptDrawer";
 import { OutbreakCanvas, type ImmuneLoopStep } from "@/components/OutbreakCanvas";
 import { RedTeamBar } from "@/components/RedTeamBar";
+import { LiveRegion } from "@/components/a11y/LiveRegion";
 import {
   ApiError,
   fetchDecisions,
@@ -247,7 +248,11 @@ export default function HomePage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-5 overflow-x-hidden px-4 py-5 sm:px-6">
+    <div className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-5 overflow-x-hidden px-4 py-5 sm:px-6">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       {/* Top Bar */}
       <header className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="min-w-0">
@@ -281,7 +286,7 @@ export default function HomePage() {
             data-testid="decision-selector"
             value={trace.decisionNo}
             onChange={(e) => void loadDecisionStream(Number(e.target.value), true)}
-            className="w-full max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:border-emerald-500 focus:outline-none sm:w-auto"
+            className="a11y-control-border a11y-focus-ring w-full max-w-full rounded-lg border bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-100 sm:w-auto"
           >
             {decisions.map((d) => (
               <option key={d.decisionNo} value={d.decisionNo}>
@@ -316,28 +321,40 @@ export default function HomePage() {
         </div>
       </header>
 
-      {actionError && (
-        <div
-          role="alert"
-          data-testid="action-error-banner"
-          className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/50 bg-rose-950/60 px-4 py-2.5 text-xs text-rose-100"
+      <main id="main-content" tabIndex={-1} className="flex flex-1 flex-col gap-5">
+        <LiveRegion
+          mode="alert"
+          data-testid={actionError ? "action-error-banner" : undefined}
+          className={
+            actionError
+              ? "flex items-center justify-between gap-3 rounded-xl border border-rose-500/50 bg-rose-950/60 px-4 py-2.5 text-xs text-rose-100"
+              : "sr-only"
+          }
         >
-          <span>{actionError}</span>
-          <button
-            type="button"
-            onClick={() => setActionError(null)}
-            className="cursor-pointer rounded border border-rose-400/40 px-2 py-0.5 text-[11px] hover:bg-rose-900/50"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+          {actionError && (
+            <>
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="cursor-pointer rounded border border-rose-400/40 px-2 py-0.5 text-[11px] hover:bg-rose-900/50"
+              >
+                Dismiss
+              </button>
+            </>
+          )}
+        </LiveRegion>
 
-      {/* <300ms Progressive SSE Stage Pills */}
-      {stages.length > 0 && (
-        <section
+        {/* <300ms Progressive SSE Stage Pills */}
+        <LiveRegion
+          mode="log"
+          as="section"
           aria-label="Live SSE pipeline stage progress"
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-3.5 py-2.5"
+          className={
+            stages.length > 0
+              ? "flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-3.5 py-2.5"
+              : "sr-only"
+          }
         >
           {stages.map((ev, idx) => (
             <div
@@ -349,60 +366,70 @@ export default function HomePage() {
               <span className="font-mono opacity-75">{ev.elapsedMs}ms</span>
             </div>
           ))}
-        </section>
-      )}
+        </LiveRegion>
 
-      {/* 2-Surface Surgical Cockpit */}
-      {notFoundMessage ? (
-        <section
-          data-testid="decision-not-found"
-          className="flex flex-col items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-5 text-sm text-amber-100"
+        {/* 2-Surface Surgical Cockpit */}
+        <LiveRegion
+          mode="alert"
+          as="section"
+          data-testid={notFoundMessage ? "decision-not-found" : undefined}
+          className={
+            notFoundMessage
+              ? "flex flex-col items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-5 text-sm text-amber-100"
+              : "sr-only"
+          }
         >
-          <h2 className="font-semibold text-white">Decision Not Found</h2>
-          <p className="text-xs text-amber-200">{notFoundMessage}</p>
-          <button
-            type="button"
-            onClick={() => void loadDecisionStream(10, true)}
-            className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-          >
-            Return to Decision #10
-          </button>
-        </section>
-      ) : (
-        <div className="grid gap-5 lg:grid-cols-12">
-          <div className="min-w-0 lg:col-span-7">
-            <OutbreakCanvas
-              trace={trace}
-              showMath={showMath}
-              loopStep={loopStep}
-              busyAction={busyAction}
-              onQuarantine={() => void handleQuarantine()}
-              onReplay={() => void handleReplay()}
-              onMintAntibody={() => void handleMintAntibody()}
-              onPromote={() => void handlePromote()}
-              onFireVariant13={() => void handleFireVariant13()}
-            />
-          </div>
-          <div className="min-w-0 lg:col-span-5">
-            <AuditReceiptDrawer
-              trace={trace}
-              showMath={showMath}
-              verification={verification}
-              verifying={verifying}
-              onVerifyReceipt={() => void handleVerifyReceipt()}
-              spendCapResponse={spendCapResponse}
-              flippingCap={flippingCap}
-              onFlipSpendCap={(cap) => void handleFlipSpendCap(cap)}
-              revoking={revoking}
-              revokedInfo={revokedInfo}
-              onRevokeAntibody={(id) => void handleRevokeAntibody(id)}
-            />
-          </div>
-        </div>
-      )}
+          {notFoundMessage && (
+            <>
+              <h2 className="font-semibold text-white">Decision Not Found</h2>
+              <p className="text-xs text-amber-200">{notFoundMessage}</p>
+              <button
+                type="button"
+                onClick={() => void loadDecisionStream(10, true)}
+                className="cursor-pointer rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              >
+                Return to Decision #10
+              </button>
+            </>
+          )}
+        </LiveRegion>
 
-      {/* Red-Team Guardrail Bar */}
-      <RedTeamBar showMath={showMath} />
-    </main>
+        {!notFoundMessage && (
+          <div className="grid gap-5 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-7">
+              <OutbreakCanvas
+                trace={trace}
+                showMath={showMath}
+                loopStep={loopStep}
+                busyAction={busyAction}
+                onQuarantine={() => void handleQuarantine()}
+                onReplay={() => void handleReplay()}
+                onMintAntibody={() => void handleMintAntibody()}
+                onPromote={() => void handlePromote()}
+                onFireVariant13={() => void handleFireVariant13()}
+              />
+            </div>
+            <div className="min-w-0 lg:col-span-5">
+              <AuditReceiptDrawer
+                trace={trace}
+                showMath={showMath}
+                verification={verification}
+                verifying={verifying}
+                onVerifyReceipt={() => void handleVerifyReceipt()}
+                spendCapResponse={spendCapResponse}
+                flippingCap={flippingCap}
+                onFlipSpendCap={(cap) => void handleFlipSpendCap(cap)}
+                revoking={revoking}
+                revokedInfo={revokedInfo}
+                onRevokeAntibody={(id) => void handleRevokeAntibody(id)}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Red-Team Guardrail Bar */}
+        <RedTeamBar showMath={showMath} />
+      </main>
+    </div>
   );
 }
