@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "prepare": "if [ -z \"${CI:-}\" ] && command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ -d \"$(git rev-parse --show-toplevel)/.githooks\" ]; then git config core.hooksPath .githooks || true; fi",
     "predev": "node scripts/copy-seed.mjs",
     "dev": "next dev",
     "prebuild": "node scripts/copy-seed.mjs",
