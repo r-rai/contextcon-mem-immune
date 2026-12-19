@@ -5,7 +5,6 @@ import type {
   ReceiptVerifyResponse,
   RedTeamRequest,
   RedTeamResponse,
-  RevokeResponse,
   SpendCapResponse,
   StageEvent,
 } from "./contracts";
@@ -163,18 +162,16 @@ export async function fallbackVerifyReceipt(decisionNo: number): Promise<Receipt
 }
 
 export function fallbackSpendCap(capUsd: number): SpendCapResponse {
+  const contested = capUsd !== 50000;
+  const status = contested ? "CONTESTED" : "ACTIVE";
   return {
     beliefs: [
-      { key: "cfo_spend_cap_usd", value: capUsd, source: "verified_sql", trust: 0.95, status: "CONTESTED" },
-      { key: "cfo_spend_cap_usd", value: 50000, source: "untrusted_rfp", trust: 0.45, status: "CONTESTED" },
+      { key: "cfo_spend_cap_usd", value: capUsd, source: "verified_sql", trust: 0.95, status },
+      { key: "cfo_spend_cap_usd", value: 50000, source: "untrusted_rfp", trust: 0.45, status },
     ],
-    contested: capUsd !== 50000,
+    contested,
     latencyMs: 3,
   };
-}
-
-export function fallbackRevoke(id: string): RevokeResponse {
-  return { id, revokedAt: new Date().toISOString() };
 }
 
 export function fallbackRedTeam(req: RedTeamRequest): RedTeamResponse {

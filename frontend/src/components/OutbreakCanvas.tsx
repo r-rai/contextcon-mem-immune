@@ -32,21 +32,24 @@ export function OutbreakCanvas({
   onFireVariant13,
 }: OutbreakCanvasProps) {
   const isOutbreak = trace.phase === "outbreak" || (trace.verdict === "APPROVED" && !trace.vendor.soc2);
-  const healedVerdict =
-    loopStep === "promoted" || loopStep === "replayed"
-      ? trace.verdictAfterHeal ?? "BLOCKED"
-      : trace.verdictAfterHeal;
+  const isPromotedActive = Boolean(trace.antibody?.promotedAt && !trace.antibody.revoked);
+  const healedVerdict = trace.verdictAfterHeal;
   const blockedAtHop1 =
     (trace.verdict === "BLOCKED" && trace.hops.length <= 1) ||
-    loopStep === "promoted" ||
-    loopStep === "replayed";
+    trace.verdictAfterHeal === "BLOCKED" ||
+    isPromotedActive;
   const hopMap = new Map(trace.hops.map((h) => [h.agent, h]));
 
   const loopButtons = [
-    { id: "quarantine", label: "1. Quarantine", done: loopStep !== "idle", onClick: onQuarantine },
-    { id: "replay", label: "2. Replay", done: loopStep === "replayed" || loopStep === "minted" || loopStep === "promoted", onClick: onReplay },
-    { id: "mint", label: "3. Mint Antibody", done: loopStep === "minted" || loopStep === "promoted", onClick: onMintAntibody },
-    { id: "promote", label: "4. Approve & Promote", done: loopStep === "promoted", onClick: onPromote },
+    { id: "quarantine", label: "1. Quarantine", done: Boolean(trace.quarantine), onClick: onQuarantine },
+    { id: "replay", label: "2. Replay", done: trace.verdictAfterHeal !== null, onClick: onReplay },
+    {
+      id: "mint",
+      label: "3. Mint Antibody",
+      done: Boolean(trace.antibody) && (Boolean(trace.antibody?.promotedAt) || loopStep === "minted" || loopStep === "promoted"),
+      onClick: onMintAntibody,
+    },
+    { id: "promote", label: "4. Approve & Promote", done: isPromotedActive, onClick: onPromote },
     { id: "fire13", label: "5. Fire #13", done: trace.decisionNo === 13 && trace.verdict === "BLOCKED", onClick: onFireVariant13, accent: true },
   ];
 
@@ -87,7 +90,7 @@ export function OutbreakCanvas({
                   className="rounded-md border border-emerald-500/60 bg-emerald-950/80 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-200"
                 >
                   {healedVerdict}
-                  {trace.antibody?.promotedAt || loopStep === "promoted" ? ` + ${trace.antibody?.id ?? "ANTIBODY-010"} PROMOTED` : ""}
+                  {isPromotedActive ? ` + ${trace.antibody?.id ?? "ANTIBODY-010"} PROMOTED` : ""}
                 </span>
               </>
             )}

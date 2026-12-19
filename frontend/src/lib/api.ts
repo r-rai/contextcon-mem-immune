@@ -18,8 +18,6 @@ import {
   fallbackDecision,
   fallbackDecisionsResponse,
   fallbackRedTeam,
-  fallbackRevoke,
-  fallbackSpendCap,
   fallbackStagesForDecision,
   fallbackVerifyReceipt,
 } from "./fallback";
@@ -86,7 +84,7 @@ async function extractErrorDetail(response: Response): Promise<string> {
   return `Request failed with HTTP ${response.status}`;
 }
 
-async function fetchJsonWithTimeout<T>(
+async function fetchReadJsonWithTimeout<T>(
   url: string,
   init: RequestInit | undefined,
   fallback: () => T | Promise<T>,
@@ -123,46 +121,83 @@ async function fetchJsonWithTimeout<T>(
   }
 }
 
-export async function fetchHealth(): Promise<HealthResponse> {
-  const { data } = await fetchJsonWithTimeout<HealthResponse>(
+async function mutateJsonWithTimeout<T>(url: string, init: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), EXTERNAL_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      ...init,
+      headers: sessionHeaders({
+        Accept: "application/json",
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        ...(init.headers as Record<string, string> | undefined),
+      }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const detail = await extractErrorDetail(response);
+      throw new ApiError(response.status, detail);
+    }
+    return (await response.json()) as T;
+  } catch (err) {
+    if (err instanceof ApiError) {
+      throw err;
+    }
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new ApiError(
+        504,
+        `Mutation timed out after ${EXTERNAL_TIMEOUT_MS / 1000}s; live persistence could not be confirmed.`,
+      );
+    }
+    throw new ApiError(
+      503,
+      "Unable to reach compliance backend; live persistence could not be confirmed.",
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchHealthStatus(): Promise<{ data: HealthResponse; timedOutOrOffline: boolean }> {
+  return fetchReadJsonWithTimeout<HealthResponse>(
     "/api/health",
     { method: "GET" },
     () => FALLBACK_HEALTH,
   );
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  const { data } = await fetchHealthStatus();
   return data;
 }
 
 export async function resetDemoSession(): Promise<HealthResponse> {
-  const { data } = await fetchJsonWithTimeout<HealthResponse>(
-    "/api/demo/reset",
-    { method: "POST" },
-    () => FALLBACK_HEALTH,
-  );
-  return data;
+  return mutateJsonWithTimeout<HealthResponse>("/api/demo/reset", { method: "POST" });
 }
 
 export async function fetchDecisions(): Promise<DecisionsResponse> {
-  const { data } = await fetchJsonWithTimeout<DecisionsResponse>(
+  const { data, timedOutOrOffline } = await fetchReadJsonWithTimeout<DecisionsResponse>(
     "/api/decisions",
     { method: "GET" },
     fallbackDecisionsResponse,
   );
-  return data;
+  return timedOutOrOffline ? { ...data, fallbackUsed: true, runLabel: "Recorded Run" } : data;
 }
 
 export async function fetchDecision(decisionNo: number): Promise<DecisionTrace> {
-  const { data } = await fetchJsonWithTimeout<DecisionTrace>(
+  const { data, timedOutOrOffline } = await fetchReadJsonWithTimeout<DecisionTrace>(
     `/api/decisions/${decisionNo}`,
     { method: "GET" },
     () => {
       const fb = fallbackDecision(decisionNo);
       if (!fb) {
-        throw new ApiError(404, `Decision ${decisionNo} not found`);
+        throw new ApiError(503, `Decision #${decisionNo} is unavailable while backend is offline.`);
       }
-      return fb;
+      return { ...fb, fallbackUsed: true, runLabel: "Recorded Run" };
     },
   );
-  return data;
+  return timedOutOrOffline ? { ...data, fallbackUsed: true, runLabel: "Recorded Run" } : data;
 }
 
 export async function streamDecision(
@@ -174,6 +209,8 @@ export async function streamDecision(
   const timer = setTimeout(() => controller.abort(), EXTERNAL_TIMEOUT_MS);
   const onAbort = () => controller.abort();
   externalSignal?.addEventListener("abort", onAbort, { once: true });
+  let failureStatus = 503;
+  let failureDetail = `Unable to stream decision #${decisionNo} from compliance backend.`;
 
   try {
     const response = await fetch(`/api/decisions/${decisionNo}/stream`, {
@@ -187,6 +224,8 @@ export async function streamDecision(
       throw new ApiError(response.status, detail);
     }
     if (!response.ok || !response.body) {
+      failureStatus = response.status || 502;
+      failureDetail = await extractErrorDetail(response);
       throw new Error(`SSE HTTP ${response.status}`);
     }
 
@@ -234,14 +273,22 @@ export async function streamDecision(
     if (err instanceof ApiError) {
       throw err;
     }
+    if (externalSignal?.aborted) {
+      throw err;
+    }
+    if (err instanceof Error && err.name === "AbortError") {
+      failureStatus = 504;
+      failureDetail = `Streaming decision #${decisionNo} timed out after ${EXTERNAL_TIMEOUT_MS / 1000}s.`;
+    }
     const fb = fallbackDecision(decisionNo);
     if (!fb) {
-      throw new ApiError(404, `Decision ${decisionNo} not found`);
+      throw new ApiError(failureStatus, failureDetail);
     }
-    for (const ev of fallbackStagesForDecision(fb)) {
+    const recordedTrace: DecisionTrace = { ...fb, fallbackUsed: true, runLabel: "Recorded Run" };
+    for (const ev of fallbackStagesForDecision(recordedTrace)) {
       onStage(ev);
     }
-    return fb;
+    return recordedTrace;
   } finally {
     clearTimeout(timer);
     externalSignal?.removeEventListener("abort", onAbort);
@@ -249,7 +296,7 @@ export async function streamDecision(
 }
 
 export async function verifyReceipt(decisionNo: number): Promise<ReceiptVerifyResponse> {
-  const { data } = await fetchJsonWithTimeout<ReceiptVerifyResponse>(
+  const { data } = await fetchReadJsonWithTimeout<ReceiptVerifyResponse>(
     `/api/receipts/${decisionNo}/verify`,
     { method: "GET" },
     () => fallbackVerifyReceipt(decisionNo),
@@ -258,90 +305,52 @@ export async function verifyReceipt(decisionNo: number): Promise<ReceiptVerifyRe
 }
 
 export async function quarantineDecision(decisionNo: number): Promise<DecisionTrace> {
-  const { data } = await fetchJsonWithTimeout<DecisionTrace>(
-    `/api/decisions/${decisionNo}/quarantine`,
-    { method: "POST" },
-    () => {
-      const fb = fallbackDecision(decisionNo);
-      if (!fb) throw new ApiError(404, `Decision ${decisionNo} not found`);
-      return { ...fb, fallbackUsed: true, runLabel: "Recorded Run" };
-    },
-  );
-  return data;
+  return mutateJsonWithTimeout<DecisionTrace>(`/api/decisions/${decisionNo}/quarantine`, {
+    method: "POST",
+  });
 }
 
 export async function replayDecision(decisionNo: number): Promise<DecisionTrace> {
-  const { data } = await fetchJsonWithTimeout<DecisionTrace>(
-    `/api/decisions/${decisionNo}/replay`,
-    { method: "POST" },
-    () => {
-      const fb = fallbackDecision(decisionNo);
-      if (!fb) throw new ApiError(404, `Decision ${decisionNo} not found`);
-      return { ...fb, fallbackUsed: true, runLabel: "Recorded Run" };
-    },
-  );
-  return data;
+  return mutateJsonWithTimeout<DecisionTrace>(`/api/decisions/${decisionNo}/replay`, {
+    method: "POST",
+  });
 }
 
 export async function mintAntibody(decisionNo: number): Promise<DecisionTrace> {
-  const { data } = await fetchJsonWithTimeout<DecisionTrace>(
-    `/api/decisions/${decisionNo}/antibody`,
-    { method: "POST" },
-    () => {
-      const fb = fallbackDecision(decisionNo);
-      if (!fb) throw new ApiError(404, `Decision ${decisionNo} not found`);
-      return { ...fb, fallbackUsed: true, runLabel: "Recorded Run" };
-    },
-  );
-  return data;
+  return mutateJsonWithTimeout<DecisionTrace>(`/api/decisions/${decisionNo}/antibody`, {
+    method: "POST",
+  });
 }
 
 export async function promoteAntibody(
   antibodyId: string,
   body: PromoteRequest,
 ): Promise<DecisionTrace> {
-  const { data } = await fetchJsonWithTimeout<DecisionTrace>(
+  return mutateJsonWithTimeout<DecisionTrace>(
     `/api/antibodies/${encodeURIComponent(antibodyId)}/promote`,
     { method: "POST", body: JSON.stringify(body) },
-    () => {
-      const fb = fallbackDecision(10);
-      if (!fb) throw new ApiError(404, `Antibody ${antibodyId} not found`);
-      return {
-        ...fb,
-        antibody: fb.antibody
-          ? { ...fb.antibody, signedBy: body.signedBy, promotedAt: new Date().toISOString() }
-          : null,
-        fallbackUsed: true,
-        runLabel: "Recorded Run",
-      };
-    },
   );
-  return data;
 }
 
 export async function revokeAntibody(
   antibodyId: string,
   body: RevokeRequest,
 ): Promise<RevokeResponse> {
-  const { data } = await fetchJsonWithTimeout<RevokeResponse>(
+  return mutateJsonWithTimeout<RevokeResponse>(
     `/api/antibodies/${encodeURIComponent(antibodyId)}/revoke`,
     { method: "POST", body: JSON.stringify(body) },
-    () => fallbackRevoke(antibodyId),
   );
-  return data;
 }
 
 export async function updateSpendCap(body: SpendCapRequest): Promise<SpendCapResponse> {
-  const { data } = await fetchJsonWithTimeout<SpendCapResponse>(
-    "/api/policy/spend-cap",
-    { method: "POST", body: JSON.stringify(body) },
-    () => fallbackSpendCap(body.capUsd),
-  );
-  return data;
+  return mutateJsonWithTimeout<SpendCapResponse>("/api/policy/spend-cap", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 export async function runRedTeam(body: RedTeamRequest): Promise<RedTeamResponse> {
-  const { data } = await fetchJsonWithTimeout<RedTeamResponse>(
+  const { data } = await fetchReadJsonWithTimeout<RedTeamResponse>(
     "/api/redteam",
     { method: "POST", body: JSON.stringify(body) },
     () => fallbackRedTeam(body),
