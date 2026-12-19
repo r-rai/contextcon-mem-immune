@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import os
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -130,6 +131,31 @@ def _extract_items(payload: Any) -> list[dict[str, Any]]:
     return []
 
 
+_WRITE_TOOLS = frozenset(
+    {
+        "memory_add",
+        "memory_update",
+        "memory_promote",
+        "artifact_put",
+        "conversation_create",
+        "conversation_add_message",
+    }
+)
+_write_window = {"start": 0.0, "used": 0}
+
+
+def _take_write_budget() -> bool:
+    """Process-wide cap on Meko writes per rolling hour window (MEKO_WRITE_BUDGET_PER_HOUR, default 120)."""
+    limit = int(os.getenv("MEKO_WRITE_BUDGET_PER_HOUR", "120"))
+    now = time.monotonic()
+    if now - _write_window["start"] >= 3600.0:
+        _write_window["start"], _write_window["used"] = now, 0
+    if _write_window["used"] >= limit:
+        return False
+    _write_window["used"] += 1
+    return True
+
+
 class MekoClient:
     """Async Meko MCP client with deterministic replay fallback on missing key or timeout."""
 
@@ -163,7 +189,11 @@ class MekoClient:
         self._tool_schemas: dict[str, dict[str, Any]] = {}
         self._tool_required: dict[str, set[str]] = {}
         self._default_conversation_id: str | None = None
-        self._datapack_map: dict[str, str] = self._load_datapack_map()
+        self._datapack_map: dict[str, str] = {}
+        if (
+            self.configured_mode == "cloud"
+        ):  # the UUID map and bootstrap conversation exist only in Meko Cloud
+            self._datapack_map, self._default_conversation_id = self._load_datapack_map()
 
         # Replay state loaded lazily from seed/demo-data.json
         self._seed_cache: SeedData | None = None
@@ -172,34 +202,33 @@ class MekoClient:
         self._replay_artifacts: dict[str, dict[str, Any]] = {}
 
     @staticmethod
-    def _load_datapack_map() -> dict[str, str]:
+    def _load_datapack_map() -> tuple[dict[str, str], str | None]:
         raw_path = os.getenv(
             "MEKO_DATAPACK_MAP_FILE", "docs/evidence/rc3-meko-datapacks.json"
         ).strip()
         if not raw_path:
-            return {}
+            return {}, None
         path = Path(raw_path)
         if not path.is_absolute():
             path = ROOT / path
         if not path.is_file():
-            return {}
+            return {}, None
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            return {}
-        if isinstance(payload, dict) and isinstance(payload.get("datapacks"), dict):
-            source = payload["datapacks"]
-        elif isinstance(payload, dict):
-            source = payload
-        else:
-            return {}
+            return {}, None
+        if not isinstance(payload, dict):
+            return {}, None
+        boot = payload.get("bootstrapConversationId")
+        bootstrap = boot.strip() if isinstance(boot, str) and boot.strip() else None
+        source = payload["datapacks"] if isinstance(payload.get("datapacks"), dict) else payload
         out: dict[str, str] = {}
         for k, v in source.items():
             if isinstance(k, str) and isinstance(v, str) and v.strip():
                 out[k] = v.strip()
             elif isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("id"), str):
                 out[k] = v["id"].strip()
-        return out
+        return out, bootstrap
 
     @staticmethod
     def _resolve_local_token() -> str:
@@ -337,6 +366,8 @@ class MekoClient:
     async def _ensure_conversation_id(self, client: httpx.AsyncClient, mode: str) -> str | None:
         if self._default_conversation_id:
             return self._default_conversation_id
+        if not _take_write_budget():
+            raise RuntimeError("Meko write budget exhausted for this hour")
         rpc = await self._rpc(
             client,
             mode,
@@ -393,6 +424,11 @@ class MekoClient:
         mode = self._effective_mode()
         if mode == "replay":
             self.fallback_used = True
+            return replay_fn()
+        if tool_name in _WRITE_TOOLS and not _take_write_budget():
+            # Public visitors must not drain the owner's Meko account: degrade to the labeled fallback.
+            self.fallback_used = True
+            self.last_error = "Meko write budget exhausted for this hour"
             return replay_fn()
         try:
             result = await self._call_remote(tool_name, arguments, mode)

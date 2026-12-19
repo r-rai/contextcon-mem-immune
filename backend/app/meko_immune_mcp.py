@@ -192,7 +192,11 @@ def _check_mcp_auth(request: Request) -> JSONResponse | None:
     expected = os.getenv("MCP_PROXY_TOKEN", "").strip()
     auth = request.headers.get("Authorization", "")
     token = auth[7:].strip() if auth.startswith("Bearer ") else ""
-    if not expected or not token or not hmac.compare_digest(token, expected):
+    if (
+        not expected
+        or not token
+        or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8"))
+    ):
         return JSONResponse(
             status_code=401,
             content={"detail": "Unauthorized: invalid or missing MCP proxy bearer token"},
