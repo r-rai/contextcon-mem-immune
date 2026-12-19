@@ -181,14 +181,20 @@ class LLMClient:
 
         usage_raw = data.get("usageMetadata") or {}
         input_tokens = int(usage_raw.get("promptTokenCount") or 0)
-        output_tokens = int(usage_raw.get("candidatesTokenCount") or 0)
+        cand_tokens = int(usage_raw.get("candidatesTokenCount") or 0)
+        thought_tokens = int(usage_raw.get("thoughtsTokenCount") or 0)
+        output_tokens = cand_tokens + thought_tokens
 
         return {
             "ok": True,
             "text": "\n".join(parts_text).strip(),
             "model": self.gemini_model,
             "provider": "gemini",
-            "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
+            "usage": {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "thought_tokens": thought_tokens,
+            },
             "latencyMs": latency_ms,
             "fallbackUsed": False,
             "error": None,
