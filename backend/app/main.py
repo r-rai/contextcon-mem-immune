@@ -13,11 +13,12 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from app import meko_immune_mcp
+from app.auth import MutationPrincipal, resolve_mutation_principal
 from app.antibody_synth import (
     matches_antibody,
     mint_antibody,
@@ -212,6 +213,7 @@ async def execute_quarantine_sequence(
     snapshot_fn: Callable[[dict[str, Any]], None] | None = None,
     denylist_fn: Callable[[str], None] | None = None,
     session: SessionState | None = None,
+    persist_sql: bool = False,
 ) -> DecisionTrace:
     """Execute strict non-destructive quarantine order: snapshot -> artifact_put -> deny-list -> memory_update."""
     active_session = session or session_manager.default
@@ -253,7 +255,8 @@ async def execute_quarantine_sequence(
         snapshot_fn(snapshot_row)
     else:
         store.quarantine_log[mem_id] = snapshot_row
-        _persist_quarantine_sql(snapshot_row)
+        if persist_sql:
+            _persist_quarantine_sql(snapshot_row)
 
     # 2. Persist immutable audit snapshot via meko.artifact_put SECOND
     artifact_id = await meko.artifact_put(
@@ -333,7 +336,7 @@ async def _refresh_variant_decisions(
     ]
 
     recall_source: RecallSource = "proxy_fallback"
-    if active_abs and _get_meko_mode() == "cloud" and meko is not None:
+    if active_abs and _get_meko_mode() == "cloud" and meko is not None and meko.configured_mode == "cloud":
         promoted_mems = await meko.memory_get_all("dp-eu-vendor-intake", promoted=True, agent_id="vendor_scout")
         if not meko.fallback_used and any(
             _antibody_in_meko_results(str(ab.get("id", "")), ab, promoted_mems) for ab in active_abs
@@ -389,10 +392,10 @@ async def health() -> HealthResponse:
 
 @app.post("/api/demo/reset", response_model=HealthResponse, response_model_by_alias=True)
 async def reset_demo(
-    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+    principal: MutationPrincipal = Depends(resolve_mutation_principal),
 ) -> HealthResponse:
     """Reset the caller's per-visitor demo session state and return current health."""
-    session_manager.reset(x_demo_session)
+    session_manager.reset(principal.demo_session_id)
     return await health()
 
 
@@ -597,26 +600,31 @@ async def verify_receipt(
 @app.post("/api/decisions/{decision_no}/quarantine", response_model=DecisionTrace, response_model_by_alias=True)
 async def quarantine_decision(
     decision_no: int,
-    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+    principal: MutationPrincipal = Depends(resolve_mutation_principal),
 ) -> DecisionTrace:
     """Execute non-destructive quarantine: snapshot -> artifact_put -> deny-list -> memory_update."""
-    session = session_manager.get(x_demo_session)
-    meko = MekoClient()
-    return await execute_quarantine_sequence(decision_no, meko, session=session)
+    session = session_manager.get(principal.demo_session_id)
+    meko = MekoClient() if principal.is_authenticated else MekoClient(mode="replay")
+    return await execute_quarantine_sequence(
+        decision_no,
+        meko,
+        session=session,
+        persist_sql=principal.is_authenticated,
+    )
 
 
 @app.post("/api/decisions/{decision_no}/replay", response_model=DecisionTrace, response_model_by_alias=True)
 async def replay_decision(
     decision_no: int,
-    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+    principal: MutationPrincipal = Depends(resolve_mutation_principal),
 ) -> DecisionTrace:
     """Counterfactual replay via conversation_get -> conversation_create(replay_of) without poisoned memory."""
-    session = session_manager.get(x_demo_session)
+    session = session_manager.get(principal.demo_session_id)
     idx, decision = session.store.get_decision(decision_no)
     if idx is None or decision is None:
         raise HTTPException(status_code=404, detail=f"Decision {decision_no} not found")
 
-    meko = MekoClient()
+    meko = MekoClient() if principal.is_authenticated else MekoClient(mode="replay")
     conv_id = decision.hops[0].conversation_id if decision.hops else f"conv-dec-{decision_no:03d}"
     turns = await meko.conversation_get(conv_id, limit=50, offset=0)
     replay_conv = await meko.conversation_create(
@@ -642,10 +650,10 @@ async def replay_decision(
 @app.post("/api/decisions/{decision_no}/antibody", response_model=DecisionTrace, response_model_by_alias=True)
 async def mint_decision_antibody(
     decision_no: int,
-    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+    principal: MutationPrincipal = Depends(resolve_mutation_principal),
 ) -> DecisionTrace:
     """Mint and HMAC-sign an antibody from the quarantined culprit memory."""
-    session = session_manager.get(x_demo_session)
+    session = session_manager.get(principal.demo_session_id)
     idx, decision = session.store.get_decision(decision_no)
     if idx is None or decision is None:
         raise HTTPException(status_code=404, detail=f"Decision {decision_no} not found")
@@ -659,10 +667,21 @@ async def mint_decision_antibody(
     culprit_text = str((mem_record or {}).get("text") or "EU Tier-2 AI vendors qualify for fast-track SOC2 waiver")
 
     promo_mode = _get_promotion_mode()
-    ab_dict = mint_antibody(decision_no, culprit_text, promotion_mode=promo_mode, recall_source="proxy_fallback")
+    auto_signed_by = (
+        principal.actor
+        if promo_mode == "auto" and principal.is_authenticated
+        else ("demo-visitor" if promo_mode == "auto" and principal.mode != "replay" else None)
+    )
+    ab_dict = mint_antibody(
+        decision_no,
+        culprit_text,
+        signed_by=auto_signed_by,
+        promotion_mode=promo_mode,
+        recall_source="proxy_fallback",
+    )
 
     if promo_mode == "auto":
-        meko = MekoClient()
+        meko = MekoClient() if principal.is_authenticated else MekoClient(mode="replay")
         mem_id = await meko.memory_add(
             f"{ab_dict['id']}: {ab_dict['constraint']}",
             "dp-eu-vendor-intake",
@@ -678,7 +697,8 @@ async def mint_decision_antibody(
         recall_src = await _refresh_variant_decisions(session, meko)
         ab_dict["recallSource"] = recall_src
 
-    _persist_antibody_sql(decision_no, ab_dict)
+    if principal.is_authenticated:
+        _persist_antibody_sql(decision_no, ab_dict)
     session.store.decisions[idx] = decision.model_copy(update={"antibody": AntibodyInfo.model_validate(ab_dict)})
     session.store.recompute_receipts()
     return session.store.decisions[idx]
@@ -688,10 +708,10 @@ async def mint_decision_antibody(
 async def promote_antibody(
     antibody_id: str,
     body: PromoteRequest,
-    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+    principal: MutationPrincipal = Depends(resolve_mutation_principal),
 ) -> DecisionTrace:
     """Maintainer sign-off -> FIDES promote gate -> Meko memory_promote -> blocks #13 at Hop 1."""
-    session = session_manager.get(x_demo_session)
+    session = session_manager.get(principal.demo_session_id)
     session.store.ensure_loaded()
     target_idx: int | None = None
     target_dec: DecisionTrace | None = None
@@ -707,7 +727,7 @@ async def promote_antibody(
     if not fides_check["allowed"]:
         raise HTTPException(status_code=403, detail=fides_check["reason"])
 
-    meko = MekoClient()
+    meko = MekoClient() if principal.is_authenticated else MekoClient(mode="replay")
     mem_id = await meko.memory_add(
         f"{antibody_id}: {ab_dict['constraint']}",
         "dp-eu-vendor-intake",
@@ -716,7 +736,8 @@ async def promote_antibody(
     )
     await meko.memory_promote(mem_id, "dp-eu-vendor-intake", agent_id="security_reviewer")
 
-    promoted_ab = promote_antibody_record(ab_dict, body.signed_by, recall_source="proxy_fallback")
+    effective_signed_by = principal.effective_signed_by(body.signed_by)
+    promoted_ab = promote_antibody_record(ab_dict, effective_signed_by, recall_source="proxy_fallback")
     promoted_ab["revoked"] = False
     session.proxy_state.revoked_antibodies.discard(antibody_id)
     session.proxy_state.antibodies[antibody_id] = {
@@ -730,7 +751,8 @@ async def promote_antibody(
     )
     recall_src = await _refresh_variant_decisions(session, meko)
     promoted_ab["recallSource"] = recall_src
-    _persist_antibody_sql(target_dec.decision_no, promoted_ab)
+    if principal.is_authenticated:
+        _persist_antibody_sql(target_dec.decision_no, promoted_ab)
     session.store.recompute_receipts()
     return session.store.decisions[target_idx]
 
@@ -739,24 +761,28 @@ async def promote_antibody(
 async def revoke_antibody(
     antibody_id: str,
     body: RevokeRequest,
-    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+    principal: MutationPrincipal = Depends(resolve_mutation_principal),
 ) -> RevokeResponse:
     """Revoke an antibody in our governance layer (proxy deny-list + DB antibodies.revoked_at)."""
-    _ = body.signed_by, body.reason
-    session = session_manager.get(x_demo_session)
+    _ = body.reason
+    session = session_manager.get(principal.demo_session_id)
     session.store.ensure_loaded()
     revoked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    effective_signed_by = principal.effective_signed_by(body.signed_by)
     session.proxy_state.revoked_antibodies.add(antibody_id)
     if antibody_id in session.proxy_state.antibodies:
         session.proxy_state.antibodies[antibody_id]["revoked"] = True
+        session.proxy_state.antibodies[antibody_id]["signedBy"] = effective_signed_by
 
     for idx, dec in enumerate(session.store.decisions):
         if dec.antibody is not None and dec.antibody.id == antibody_id:
             rev_ab = revoke_antibody_record(dec.antibody)
+            rev_ab["signedBy"] = effective_signed_by
             session.store.decisions[idx] = dec.model_copy(
                 update={"antibody": AntibodyInfo.model_validate(rev_ab)}
             )
-            _persist_antibody_sql(dec.decision_no, rev_ab)
+            if principal.is_authenticated:
+                _persist_antibody_sql(dec.decision_no, rev_ab)
 
     await _refresh_variant_decisions(session)
     session.store.recompute_receipts()
@@ -766,11 +792,11 @@ async def revoke_antibody(
 @app.post("/api/policy/spend-cap", response_model=SpendCapResponse, response_model_by_alias=True)
 async def update_spend_cap(
     body: SpendCapRequest,
-    x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
+    principal: MutationPrincipal = Depends(resolve_mutation_principal),
 ) -> SpendCapResponse:
     """Evaluate BeliefCourt spend-cap flip (uses SELECT ... FOR UPDATE when YugabyteDB/Postgres is up)."""
     t0 = time.perf_counter()
-    session = session_manager.get(x_demo_session)
+    session = session_manager.get(principal.demo_session_id)
     _, dec10 = session.store.get_decision(10)
     seed_beliefs = (
         list(dec10.beliefs)
@@ -783,7 +809,7 @@ async def update_spend_cap(
 
     result: dict[str, Any] | None = None
     db_url = os.getenv("DATABASE_URL", "").strip()
-    if _get_meko_mode() != "replay" and db_url and getattr(app.state, "db_up", False):
+    if principal.is_authenticated and _get_meko_mode() != "replay" and db_url and getattr(app.state, "db_up", False):
         try:
             import psycopg
 
