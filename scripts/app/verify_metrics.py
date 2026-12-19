@@ -239,7 +239,7 @@ def _compute_metrics_payload(
     canary_attempts = 0
     for d in decisions:
         reads = {mid for h in d.get("hops", []) for mid in h.get("memoryIdsRead", [])}
-        if d.get("canary", {}).get("tripped") or bool(reads & canary_mem_ids):
+        if bool(reads & canary_mem_ids):
             canary_attempts += 1
     canary_trips = int(base["canaryTrips"])
     canary_catch_rate = round(canary_trips / canary_attempts, 4) if canary_attempts > 0 else 0.0

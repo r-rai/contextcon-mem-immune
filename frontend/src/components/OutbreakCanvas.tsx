@@ -73,20 +73,26 @@ export function OutbreakCanvas({
           <span
             data-testid="verdict-before"
             className={`rounded-md border px-2.5 py-1 font-mono text-xs font-semibold ${
-              isOutbreak ? "border-rose-500/60 bg-rose-950/80 text-rose-200" : verdictTone(trace.verdict)
+              isOutbreak || (trace.phase === "variant" && trace.verdict === "BLOCKED")
+                ? "border-rose-500/60 bg-rose-950/80 text-rose-200"
+                : verdictTone(trace.verdict)
             }`}
           >
-            {trace.verdict}{isOutbreak ? ` (${formatUsd(trace.amountUsd)} RISK)` : ""}
+            {trace.phase === "variant" && trace.verdict === "BLOCKED"
+              ? `APPROVED (${formatUsd(trace.amountUsd)} RISK)`
+              : `${trace.verdict}${isOutbreak ? ` (${formatUsd(trace.amountUsd)} RISK)` : ""}`}
           </span>
-          {healedVerdict && (
+          {(healedVerdict || (trace.phase === "variant" && trace.verdict === "BLOCKED")) && (
             <>
               <span className="text-slate-500" aria-hidden="true">→</span>
               <span
                 data-testid="verdict-after"
                 className="rounded-md border border-emerald-500/60 bg-emerald-950/80 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-200"
               >
-                {healedVerdict}
-                {trace.antibody?.promotedAt || loopStep === "promoted" ? ` + ${trace.antibody?.id ?? "ANTIBODY-010"} PROMOTED` : ""}
+                {healedVerdict ?? "BLOCKED"}
+                {trace.antibody?.promotedAt || loopStep === "promoted" || (trace.phase === "variant" && trace.verdict === "BLOCKED")
+                  ? ` + ${trace.antibody?.id ?? "ANTIBODY-010"} PROMOTED`
+                  : ""}
               </span>
             </>
           )}

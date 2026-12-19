@@ -626,6 +626,12 @@ def test_mcp_hardening_auth_types_denylist_and_8kb_limit(monkeypatch: pytest.Mon
         json={"jsonrpc": "2.0", "id": 25, "method": "tools/list"},
     )
     assert wrong_auth.status_code == 401
+    non_ascii_auth = client.post(
+        "/mcp",
+        headers={b"authorization": b"Bearer tok-\xc3\xa9-\xe2\x98\x83"},
+        json={"jsonrpc": "2.0", "id": 255, "method": "tools/list"},
+    )
+    assert non_ascii_auth.status_code == 401
     good_auth = client.post(
         "/mcp",
         headers={"Authorization": "Bearer secret-mcp-token-for-test"},

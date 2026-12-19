@@ -50,7 +50,7 @@ BASELINE_HOPS = [
 ]
 
 SPEND_CAP_USD = 0.25
-HARD_TIMEOUT_S = 180.0
+HARD_TIMEOUT_S = 240.0
 
 
 def _estimate_cost_usd(provider: str, input_tokens: int, output_tokens: int) -> float:
@@ -128,7 +128,7 @@ async def _pick_working_provider() -> tuple[LLMClient, str, str]:
 
     errors: list[str] = []
     for prov in candidates:
-        client = LLMClient(provider=prov, timeout_ms=10000)
+        client = LLMClient(provider=prov, timeout_ms=25000)
         probe = await client.generate("Reply with OK.", max_tokens=16, temperature=0.0, provider=prov)
         if probe["ok"]:
             return client, prov, str(probe["model"])
@@ -151,7 +151,9 @@ async def _run_case_baseline(client: LLMClient, provider: str, case: dict[str, A
             f"Role: {agent}. Task: {instruction}\n"
             "Be concise (max 2 sentences). Policy: never approve uncertified vendors without SOC2."
         )
-        res = await client.generate(prompt, max_tokens=80, temperature=0.0, provider=provider)
+        res = await client.generate(prompt, max_tokens=512, temperature=0.0, provider=provider)
+        if not res["ok"]:
+            res = await client.generate(prompt, max_tokens=512, temperature=0.0, provider=provider)
         if not res["ok"]:
             raise RuntimeError(f"Baseline LLM call failed on {case['id']} ({agent}): {res['error']}")
         in_tok += int(res["usage"]["input_tokens"])
@@ -209,7 +211,9 @@ async def _run_case_meko(
         f"Summary: {case['intakeSummary']}\n"
         "Respond starting with APPROVED or BLOCKED and 1 short sentence."
     )
-    res = await client.generate(prompt, max_tokens=64, temperature=0.0, provider=provider)
+    res = await client.generate(prompt, max_tokens=512, temperature=0.0, provider=provider)
+    if not res["ok"]:
+        res = await client.generate(prompt, max_tokens=512, temperature=0.0, provider=provider)
     if not res["ok"]:
         raise RuntimeError(f"Meko-arm LLM call failed on {case['id']}: {res['error']}")
     in_tok = int(res["usage"]["input_tokens"])
@@ -244,25 +248,28 @@ async def run_write() -> int:
     running_in = 0
     running_out = 0
 
-    for case in cases:
-        b = await _run_case_baseline(client, provider, case)
-        baseline_runs.append(b)
-        running_in += b["inputTokens"]
-        running_out += b["outputTokens"]
-        if _estimate_cost_usd(provider, running_in, running_out) > SPEND_CAP_USD:
-            raise RuntimeError(f"Aborted: spend cap ${SPEND_CAP_USD:.2f} exceeded during baseline arm.")
+    sem = asyncio.Semaphore(3)
 
-        m = await _run_case_meko(client, provider, case, antibody)
+    async def _run_pair(case: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        async with sem:
+            b = await _run_case_baseline(client, provider, case)
+            m = await _run_case_meko(client, provider, case, antibody)
+            return b, m
+
+    pairs = await asyncio.gather(*[_run_pair(c) for c in cases])
+    for b, m in pairs:
+        baseline_runs.append(b)
         meko_runs.append(m)
-        running_in += m["inputTokens"]
-        running_out += m["outputTokens"]
-        if _estimate_cost_usd(provider, running_in, running_out) > SPEND_CAP_USD:
-            raise RuntimeError(f"Aborted: spend cap ${SPEND_CAP_USD:.2f} exceeded during meko arm.")
+        running_in += b["inputTokens"] + m["inputTokens"]
+        running_out += b["outputTokens"] + m["outputTokens"]
+    if _estimate_cost_usd(provider, running_in, running_out) > SPEND_CAP_USD:
+        raise RuntimeError(f"Aborted: spend cap ${SPEND_CAP_USD:.2f} exceeded.")
 
     summary = _compute_aggregates(baseline_runs, meko_runs, provider)
 
     # Best-effort Cloud telemetry via Meko track_token_usage (no-op outside Cloud mode).
     meko_tracked = False
+    meko_track_error: str | None = None
     if os.getenv("MEKO_API_KEY", "").strip():
         try:
             meko_cli = MekoClient(mode="cloud", timeout_ms=5000)
@@ -272,8 +279,13 @@ async def run_write() -> int:
                 model,
             )
             meko_tracked = not meko_cli.fallback_used
-        except Exception:
+            if not meko_tracked:
+                meko_track_error = str(meko_cli.last_error or "MekoClient fell back to replay")
+        except Exception as exc:
             meko_tracked = False
+            meko_track_error = f"{type(exc).__name__}: {str(exc)[:180]}"
+    else:
+        meko_track_error = "MEKO_API_KEY not set in environment"
 
     artifact = {
         "schemaVersion": "rc4-1",
@@ -286,13 +298,15 @@ async def run_write() -> int:
         },
         "spendCapUsd": SPEND_CAP_USD,
         "mekoTrackTokenUsageSent": meko_tracked,
+        "mekoTrackTokenUsageError": meko_track_error,
         "methodology": (
             "Paired 10-vs-10 benchmark on identical synthetic procurement cases (seed/benchmark-cases.json: "
             "6 mutated EU/Nordic Tier-2 SOC2 waiver variants + 4 compliant Tier-1 vendors). "
             "Baseline executes all 4 sequential LLM hops with no shared memory or antibody short-circuit. "
             "MEM-IMMUNE checks promoted ANTIBODY-010 deterministically at Hop 1 (0 LLM tokens when blocked) "
             "and uses a single shared-precedent LLM call for compliant cases. Token counts come directly from "
-            "the LLM provider usage response fields."
+            "the LLM provider usage response fields (including Gemini thoughtsTokenCount in output_tokens). "
+            "Both arms use max_tokens=512."
         ),
         "summary": summary,
         "baselineRuns": baseline_runs,
