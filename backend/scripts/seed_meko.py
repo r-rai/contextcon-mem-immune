@@ -13,7 +13,7 @@ import asyncio
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -91,7 +91,7 @@ async def run_write() -> int:
 
     datapack_evidence = {
         "ok": len(datapacks_map) == len(SPEC_DATAPACKS) and not errors,
-        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "generatedAt": datetime.now(UTC).isoformat(),
         "url": client.mcp_url,
         "bootstrapConversationId": bootstrap_conv,
         "datapacks": datapacks_map,
@@ -224,7 +224,7 @@ async def run_write() -> int:
 
     traces_evidence = {
         "ok": len(decision_records) == 13 and len(memory_records) == len(seed.memories) and not errors,
-        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "generatedAt": datetime.now(UTC).isoformat(),
         "url": client.mcp_url,
         "bootstrapConversationId": bootstrap_conv,
         "datapacks": datapacks_map,

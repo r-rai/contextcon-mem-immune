@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from app.schemas import AntibodyInfo, PromotionMode
@@ -60,7 +60,7 @@ def mint_antibody(
         constraint = f"Block unverified procurement rule derived from: {culprit_text[:120]}"
 
     signature = sign_antibody(antibody_id, constraint)
-    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     is_auto = promotion_mode == "auto"
     return {
         "id": antibody_id,
@@ -82,7 +82,7 @@ def promote_antibody_record(
     """Apply maintainer sign-off and promotion timestamp to an antibody."""
     ab = antibody.model_dump(mode="json", by_alias=True) if isinstance(antibody, AntibodyInfo) else dict(antibody)
     ab["signedBy"] = signed_by
-    ab["promotedAt"] = ab.get("promotedAt") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ab["promotedAt"] = ab.get("promotedAt") or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     ab["signature"] = ab.get("signature") or sign_antibody(str(ab["id"]), str(ab["constraint"]))
     ab["revoked"] = False
     ab["recallSource"] = recall_source if recall_source in {"meko", "proxy_fallback"} else "proxy_fallback"

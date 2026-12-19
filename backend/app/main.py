@@ -7,10 +7,11 @@ import hashlib
 import json
 import os
 import time
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable
+from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException
@@ -197,7 +198,7 @@ def _persist_antibody_sql(decision_no: int, ab: dict[str, Any]) -> None:
                         ab.get("signedBy"),
                         ab.get("promotionMode", "maintainer_signoff"),
                         ab.get("promotedAt"),
-                        datetime.now(timezone.utc).isoformat() if ab.get("revoked") else None,
+                        datetime.now(UTC).isoformat() if ab.get("revoked") else None,
                     ),
                 )
             conn.commit()
@@ -282,7 +283,7 @@ async def execute_quarantine_sequence(
     quar_info = QuarantineInfo(
         memory_id=mem_id,
         snapshot_sha256=snapshot_sha,
-        quarantined_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        quarantined_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         method="proxy_denylist",
     )
     updated_dec = decision.model_copy(
@@ -745,7 +746,7 @@ async def revoke_antibody(
     _ = body.signed_by, body.reason
     session = session_manager.get(x_demo_session)
     session.store.ensure_loaded()
-    revoked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    revoked_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     session.proxy_state.revoked_antibodies.add(antibody_id)
     if antibody_id in session.proxy_state.antibodies:
         session.proxy_state.antibodies[antibody_id]["revoked"] = True
