@@ -48,7 +48,7 @@ Quota: check `/usage` (5h % and weekly %) before every `opus` run and log it at 
 ### Gate & Deterministic Hooks
 - `scripts/guard-check.py` powers both `.claude/hooks/guard-secrets.sh` and `.agents/hooks/agy-pre-tool.sh`. It blocks secrets in tool arguments, `.env` reads (but allows `.env.example`), destructive git/rm commands, deleting `.githooks/*`, and `--no-verify` / `core.hooksPath` bypasses.
 - `.claude/hooks/turn-start.sh` and `.agents/hooks/agy-turn-start.sh` snapshot dirty files at turn start. At Stop, `verify-stop.sh` / `agy-stop.sh` run only a secret scan on docs-only turns and otherwise run `VERIFY_FAST=1 bash scripts/verify.sh`. Both skip when the stop-hook continuation flag is set, so a failure costs at most one extra turn.
-- `.githooks/pre-commit` runs the fast gate, and `.githooks/commit-msg` enforces the freeze `P0:` rule.
+- `.githooks/pre-commit` runs the fast gate, and `.githooks/commit-msg` enforces the freeze `P0:` rule. Both are activated automatically on fresh clones via `npm --prefix frontend install` (via `prepare`) and `bash scripts/quickstart.sh` (skipped when `CI` is set); manual fallback: `git config core.hooksPath .githooks`.
 - `VERIFY_FAST=1` fails if a required `docs/HANDOFF.md` section heading is deleted and warns above 80 lines. `VERIFY_SUBMIT=1` adds checks for `[bracket]` placeholders, README assets, `## Verified Metrics` artifacts (present, non-empty, not gitignored), `.env.example` parity, and `LICENSE`, and warns when `scripts/quickstart.sh` is missing.
 - `.claude/settings.json` denies reads of `.env*` (except `.env.example`) and lockfiles, plus force-push / `--no-verify`. Don't work around these. To check whether `.env` or a lockfile exists, run `bash scripts/verify.sh` or `git ls-files`.
 

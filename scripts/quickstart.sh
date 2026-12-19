@@ -22,6 +22,10 @@ done
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+if [ -z "${CI:-}" ] && command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ -d "$ROOT/.githooks" ]; then
+  git config core.hooksPath .githooks || true
+fi
+
 # Ensure node/npm is visible in non-interactive shells
 if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   NVM_SCRIPT="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
