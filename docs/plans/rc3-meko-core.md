@@ -1,6 +1,6 @@
 # Work Order: rc-3 — Meko at the Core, Honest Recall, Hosted Demo
 
-- **Status:** `active`
+- **Status:** `done`
 - **Checkpoint:** rc-3 (target Dec 23, 2026, per `docs/GOALS.md`; `reviewer` runs on `rc-3`)
 - **Owner:** Antigravity (`/swarm`, `workspace: "share"`, 3 workers); Claude `reviewer` at `rc-3`
 - **Plan File:** `docs/plans/rc3-meko-core.md`
@@ -192,3 +192,13 @@ Cut in this order:
 - **Items done / deferred:** All rc-3 implementation & local verification steps (1a, 1–6, 7 local, 8) done; VPS deploy (`memimmune.ravirai.in`) awaits Claude `reviewer`; `rc-4` items (10-vs-10 token benchmark, cross-tool MCP client demo, Portal screenshot, deck/video) remain out of scope.
 - **Out-of-lock files touched:** Pre-approved lock exceptions only: `docs/evidence/rc3-meko-datapacks.json`, `docs/evidence/rc3-meko-traces.json`, `docs/evidence/rc3-e5-accounts.json` (W1); `deploy/*` & `backend/Dockerfile` (W1); `frontend/Dockerfile` & `frontend/scripts/copy-seed.mjs` (W2); `docs/SPEC.md` §4.2 updated for `POST /api/demo/reset` + `X-Demo-Session`.
 - **Checkpoint `/usage` snapshot:** Antigravity executor turn (`$0.00` product LLM spend logged in `docs/AGENT-LOG.md`); awaiting Claude `reviewer` `/usage` at `rc-3` review.
+
+## 7. rc-3 Review (Claude `reviewer` checklist, opus, 2026-12-11 & 2026-12-16)
+**Verdict: APPROVE WITH P1s (all pre-deploy and §7 P1s closed on `main` during rc-3 closeout).**
+- **Dec 11 review (`31c39fd`, merged via `021423f`):** Fixed recall honesty (exact `mekoMemoryId` + `mekoWriteOk` required), `MEKO_WRITE_BUDGET_PER_HOUR`, bootstrap conversation reuse, `knowledgebase_search` removal from `/stream`, `.dockerignore` globs, YB digest pin, Caddy 64 KB cap, in-sample red-team labeling, and DISCLOSURES #7–#10.
+- **Dec 16 review (`claude/infallible-chatterjee-1ac69f`, folded into `main`):** Confirmed `pytest -q` (`42 passed, 1 skipped`), live YB parity (`:5434`), `verify_metrics.py --check`, live `seed_meko.py --check`, and `VERIFY_SUBMIT=1 verify.sh`. All 7 remaining P1s closed on `main`:
+  - `frontend/src/lib/format.ts`: removed hardcoded `87`, poison text, and origin fallbacks in `buildExplainDecision10`.
+  - `backend/app/main.py`: cached 30s `_is_meko_live()` probe so `GET /api/decisions` reports `Live` when cloud is reachable and `Recorded Run` otherwise; tracked `mekoWriteOk` in `PROMOTION_MODE=auto` branch.
+  - `seed/demo-data.json` & `scripts/app/verify_metrics.py`: reset `mem-eu-intake-0007` initial status to `"active"` and switched non-circular WSMS ground-truth check to `sourceClass == "untrusted_rfp"` + `#6`/`DEC-006` origin.
+  - `deploy/docker-compose.yml`: required `YB_PASSWORD` and `MCP_PROXY_TOKEN` via `:?` syntax.
+  - `docs/DISCLOSURES.md` #11 (quarantine seed ID behavior), `docs/SPEC.md` (`Loops` weak citation dropped), and `README.md` (in-memory session wording, E5 `cp2`/`rc3` citations, `artifact_get` rewording, `knowledgebase_search` row).

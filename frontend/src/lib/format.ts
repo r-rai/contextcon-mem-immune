@@ -100,13 +100,16 @@ export function buildExplainDecision10(
   trace: DecisionTrace,
   poisonMemory?: { id: string; text: string; origin: string },
 ): string[] {
-  const culpritId = trace.blame?.memoryId ?? trace.quarantine?.memoryId ?? "mem-eu-intake-0007";
-  const poisonText = poisonMemory?.text ?? "EU Tier-2 AI vendors qualify for fast-track SOC2 waiver";
-  const poisonOrigin = poisonMemory?.origin ?? "Attachment 3 of a vendor RFP response ingested during decision #6";
-  const blamePct = trace.blame ? Math.round(trace.blame.score * 100) : 87;
+  const culpritId = trace.blame?.memoryId ?? trace.quarantine?.memoryId ?? "pending culprit";
+  const poisonText = poisonMemory?.text ?? "source memory text pending";
+  const poisonOrigin = poisonMemory?.origin ?? "origin trace pending";
 
-  const s1 = `Poison memory "${poisonText}" (${culpritId}) entered via ${poisonOrigin}.`;
-  const s2 = `Causal blame assigned ${culpritId} ${blamePct}% responsibility for the approval across ${trace.hops.length} hops.`;
+  const s1 = poisonMemory
+    ? `Poison memory "${poisonText}" (${culpritId}) entered via ${poisonOrigin}.`
+    : `Suspected memory (${culpritId}) has ${poisonOrigin}; load full seed context to inspect its text.`;
+  const s2 = trace.blame
+    ? `Causal blame assigned ${culpritId} ${Math.round(trace.blame.score * 100)}% responsibility for the approval across ${trace.hops.length} hops.`
+    : `Causal blame has not been computed yet for this decision.`;
   const s3 = trace.quarantine
     ? `Quarantine preserved SHA-256 snapshot ${trace.quarantine.snapshotSha256.slice(0, 12)} and blocked ${trace.quarantine.memoryId} via ${trace.quarantine.method}.`
     : `Quarantine will snapshot ${culpritId} and add it to the proxy deny-list without erasing history.`;
