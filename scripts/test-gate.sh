@@ -241,7 +241,45 @@ check "claude guard allows chmod +x .githooks/commit-msg" "$(guard_cmd 'chmod +x
 setup() {
   rm -rf "$W/r"; mkdir -p "$W/r"
   # Never copy attached Claude worktrees (full checkouts under .claude/worktrees/) into the sandbox.
-  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' ./scripts ./.claude ./.agents ./.githooks ./docs ./templates ./.gitignore ./GEMINI.md ./CLAUDE.md) | (cd "$W/r" && tar xf -)
+  local tar_items=(./scripts ./.claude ./.agents ./.githooks ./docs ./.gitignore ./GEMINI.md ./CLAUDE.md)
+  [ -d "$KIT/templates" ] && tar_items+=(./templates)
+  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' "${tar_items[@]}") | (cd "$W/r" && tar xf -)
+  if [ ! -d "$W/r/templates" ]; then
+    # After cleanup-for-submit.sh --apply removes templates/, synthesize minimal sandbox fixtures.
+    mkdir -p "$W/r/templates"
+    cat > "$W/r/templates/SPEC-TEMPLATE.md" <<'TMPL'
+# [Event Name] — Spec
+
+Profile: `[24h | 48h | multiday]` · `[web-live-url | deck-video-repo | cli | notebook]`
+
+## Research / Paper-to-Toy Provenance
+TMPL
+    cat > "$W/r/templates/GOALS-TEMPLATE.md" <<'TMPL'
+# Goals
+
+<!-- format:multiday -->
+- CP2 (Days 2–3 Mid-Sprint — [date])
+<!-- /format:multiday -->
+<!-- format:48h -->
+- H46 buffer
+<!-- /format:48h -->
+<!-- format:24h -->
+- H22 buffer
+<!-- /format:24h -->
+<!-- profile:deck-video-repo -->
+- Official deck template exported
+<!-- /profile:deck-video-repo -->
+TMPL
+    cat > "$W/r/templates/README-TEMPLATE.md" <<'TMPL'
+# [Project Name]
+
+[One-line summary]
+
+<!-- profile:web-live-url -->
+Live Demo: [URL]
+<!-- /profile:web-live-url -->
+TMPL
+  fi
   rm -rf "$W/r/docs/assets" "$W/r/docs/SPEC.md" "$W/r/docs/GOALS.md" "$W/r/docs/.kickoff-profile" "$W/r/scripts/quickstart.sh" "$W/r/scripts/app"
   cd "$W/r"
 }
