@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
 import os
@@ -116,24 +117,37 @@ def evaluate_fides_promote(source_class: str, text: str) -> dict[str, Any]:
     }
 
 
+def _derive_canary_token(key: bytes, datapack: str, token_id: str) -> str:
+    digest = hmac.new(key, f"{datapack}:{token_id}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"CANARY-{token_id.upper()}-{digest[:12]}"
+
+
+@functools.lru_cache(maxsize=32)
+def _get_canary_automaton(key: bytes, targets: tuple[tuple[str, str], ...]) -> _AhoCorasick:
+    patterns = [
+        p
+        for dp, tid in targets
+        for p in ((_derive_canary_token(key, dp, tid), tid, dp), (f"CANARY-{tid.upper()}", tid, dp))
+    ]
+    return _AhoCorasick(patterns)
+
+
 def generate_canary_token(datapack: str, token_id: str) -> str:
     """Derive deterministic HMAC-SHA256 honey-token CANARY-<TOKEN_ID>-<12hex>."""
     key, _ = _resolve_canary_key()
-    digest = hmac.new(key, f"{datapack}:{token_id}".encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"CANARY-{token_id.upper()}-{digest[:12]}"
+    return _derive_canary_token(key, datapack, token_id)
 
 
 def scan_canaries(text: str, datapack: str | None = None) -> dict[str, Any]:
     """Scan text with Aho-Corasick over HMAC canary tokens in <5ms."""
     t0 = time.perf_counter()
-    _, demo_key_used = _resolve_canary_key()
-    targets = [x for x in PLANTED_CANARIES if datapack is None or x[0] == datapack] or list(PLANTED_CANARIES)
-    patterns = [
-        p
-        for dp, tid in targets
-        for p in ((generate_canary_token(dp, tid), tid, dp), (f"CANARY-{tid.upper()}", tid, dp))
-    ]
-    hit = _AhoCorasick(patterns).search(text)
+    key, demo_key_used = _resolve_canary_key()
+    targets = (
+        PLANTED_CANARIES
+        if datapack is None
+        else (tuple(x for x in PLANTED_CANARIES if x[0] == datapack) or PLANTED_CANARIES)
+    )
+    hit = _get_canary_automaton(key, targets).search(text)
     latency_ms = int(round((time.perf_counter() - t0) * 1000))
     return {
         "tripped": hit is not None,

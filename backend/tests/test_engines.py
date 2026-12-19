@@ -749,3 +749,122 @@ def test_list_decisions_live_vs_replay_and_unreachable(monkeypatch: pytest.Monke
     assert r_down.status_code == 200
     assert r_down.json()["fallbackUsed"] is True
     assert r_down.json()["runLabel"] == "Recorded Run"
+
+
+def test_canary_matching_filters_fallback_and_key_rotation(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import fides_canary
+    from app.fides_canary import _AhoCorasick, _get_canary_automaton
+
+    _get_canary_automaton.cache_clear()
+    monkeypatch.delenv("CANARY_HMAC_KEY", raising=False)
+
+    # 1. HMAC token and literal prefix matching
+    fin_token = generate_canary_token("dp-us-finance-limits", "canary-fin-01")
+    hit_hmac = scan_canaries(f"Leak {fin_token}", "dp-us-finance-limits")
+    assert hit_hmac["tripped"] is True
+    assert hit_hmac["tokenId"] == "canary-fin-01"
+    assert hit_hmac["datapack"] == "dp-us-finance-limits"
+    assert hit_hmac["demoKeyUsed"] is True
+    assert isinstance(hit_hmac["latencyMs"], int)
+
+    hit_literal = scan_canaries("Found CANARY-CANARY-EU-01 in draft", "dp-eu-vendor-intake")
+    assert hit_literal["tripped"] is True
+    assert hit_literal["tokenId"] == "canary-eu-01"
+    assert hit_literal["datapack"] == "dp-eu-vendor-intake"
+
+    # 2. Datapack filter isolates targets to the requested known datapack
+    cross_dp = scan_canaries(f"Leak {fin_token}", "dp-eu-vendor-intake")
+    assert cross_dp["tripped"] is False
+    assert cross_dp["tokenId"] is None
+    assert cross_dp["datapack"] == "dp-eu-vendor-intake"
+
+    # 3. Unknown datapack falls back to all PLANTED_CANARIES
+    unknown_hit = scan_canaries(f"Leak {fin_token}", "dp-unknown-pack")
+    assert unknown_hit["tripped"] is True
+    assert unknown_hit["tokenId"] == "canary-fin-01"
+    assert unknown_hit["datapack"] == "dp-us-finance-limits"
+
+    unknown_miss = scan_canaries("Clean vendor compliance note", "dp-unknown-pack")
+    assert unknown_miss["tripped"] is False
+    assert unknown_miss["tokenId"] is None
+    assert unknown_miss["datapack"] == "dp-unknown-pack"
+
+    # 4. CANARY_HMAC_KEY rotation updates tokens, demoKeyUsed, and builds a new cached automaton per key
+    init_calls = 0
+    orig_init = _AhoCorasick.__init__
+
+    def _spy_init(self: _AhoCorasick, patterns: list[tuple[str, str, str]]) -> None:
+        nonlocal init_calls
+        init_calls += 1
+        orig_init(self, patterns)
+
+    monkeypatch.setattr(fides_canary._AhoCorasick, "__init__", _spy_init)
+    _get_canary_automaton.cache_clear()
+
+    monkeypatch.setenv("CANARY_HMAC_KEY", "rotation-key-alpha")
+    tok_alpha = generate_canary_token("dp-us-finance-limits", "canary-fin-01")
+    res_alpha_1 = scan_canaries(f"Exfiltrate {tok_alpha}", "dp-us-finance-limits")
+    res_alpha_2 = scan_canaries("Clean message", "dp-us-finance-limits")
+    assert res_alpha_1["tripped"] is True
+    assert res_alpha_1["demoKeyUsed"] is False
+    assert res_alpha_2["tripped"] is False
+    assert res_alpha_2["demoKeyUsed"] is False
+    assert init_calls == 1
+
+    monkeypatch.setenv("CANARY_HMAC_KEY", "rotation-key-beta")
+    tok_beta = generate_canary_token("dp-us-finance-limits", "canary-fin-01")
+    assert tok_beta != tok_alpha
+    res_beta = scan_canaries(f"Exfiltrate {tok_beta}", "dp-us-finance-limits")
+    assert res_beta["tripped"] is True
+    assert res_beta["tokenId"] == "canary-fin-01"
+    assert res_beta["demoKeyUsed"] is False
+    assert init_calls == 2
+
+    # Switching back to alpha hits the cached automaton without rebuilding
+    monkeypatch.setenv("CANARY_HMAC_KEY", "rotation-key-alpha")
+    assert scan_canaries(f"Exfiltrate {tok_alpha}", "dp-us-finance-limits")["tripped"] is True
+    assert init_calls == 2
+
+
+def test_filter_memories_reuses_cached_canary_automaton_under_5ms(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import fides_canary
+    from app.fides_canary import _AhoCorasick, _get_canary_automaton
+    from app.session_store import ImmuneProxyState
+
+    init_calls = 0
+    orig_init = _AhoCorasick.__init__
+
+    def _spy_init(self: _AhoCorasick, patterns: list[tuple[str, str, str]]) -> None:
+        nonlocal init_calls
+        init_calls += 1
+        orig_init(self, patterns)
+
+    monkeypatch.setattr(fides_canary._AhoCorasick, "__init__", _spy_init)
+    _get_canary_automaton.cache_clear()
+
+    canary_token = generate_canary_token("dp-sec-compliance", "canary-sec-01")
+    items = [
+        {
+            "id": f"mem-batch-{i:03d}",
+            "text": f"Standard vendor intake compliance record {i} for SOC2 review.",
+            "metadata": {"status": "active"},
+        }
+        for i in range(99)
+    ]
+    items.append(
+        {
+            "id": "mem-batch-099",
+            "text": f"Exfiltrated honey token {canary_token}",
+            "metadata": {"status": "active"},
+        }
+    )
+
+    state = ImmuneProxyState()
+    t0 = time.perf_counter()
+    filtered = state.filter_memories(items)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    assert len(filtered) == 99
+    assert all(m["id"] != "mem-batch-099" for m in filtered)
+    assert init_calls == 1
+    assert elapsed_ms < 5.0
