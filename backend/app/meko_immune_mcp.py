@@ -18,7 +18,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.antibody_synth import sign_antibody
-from app.fides_canary import evaluate_fides_promote, evaluate_fides_read, scan_canaries
+from app.fides_canary import evaluate_fides_promote, evaluate_fides_read, evaluate_fides_write, scan_canaries
 from app.meko_client import MekoClient
 from app.session_store import ImmuneProxyState, session_manager
 
@@ -89,7 +89,7 @@ _MCP_TOOLS: list[dict[str, Any]] = [
                 "datapack_id": {"type": "string"},
                 "agent_id": {"type": "string"},
             },
-            "required": ["memory_ids", "datapack_id"],
+            "required": ["memory_ids", "datapack_id", "agent_id"],
         },
     },
     {
@@ -167,6 +167,17 @@ def _stored_source_class(memory_id: str, client: MekoClient, state: ImmuneProxyS
         if mem.get("id") == memory_id:
             return str((mem.get("metadata") or {}).get("sourceClass") or "untrusted_rfp")
     return "untrusted_rfp"
+
+
+def _stored_datapack(memory_id: str, client: MekoClient, state: ImmuneProxyState) -> str | None:
+    """Authoritative datapack from proxy state or seeded memories; unknown ids return None (fail closed)."""
+    if memory_id in state.memory_datapacks:
+        return state.memory_datapacks[memory_id]
+    for mem in client._ensure_replay_memories():
+        if mem.get("id") == memory_id:
+            dp = mem.get("datapack")
+            return str(dp) if dp else None
+    return None
 
 
 def _wrap_tool_payload(payload: Any, *, is_error: bool = False) -> dict[str, Any]:
@@ -393,11 +404,21 @@ async def _dispatch_mcp_tool(
         text = _strict_str(args.get("text"), "", field_name="text", max_bytes=_MAX_TEXT_BYTES)
         datapack = _strict_str(
             args.get("datapack_id") if "datapack_id" in args else args.get("datapack"),
-            "dp-eu-vendor-intake",
+            "",
             field_name="datapack_id",
         )
-        agent_id = _strict_str(args.get("agent_id"), "vendor_scout", field_name="agent_id")
+        agent_id = _strict_str(args.get("agent_id"), "", field_name="agent_id")
         meta = dict(_optional_dict(args.get("metadata"), field_name="metadata") or {})
+        fides = evaluate_fides_write(agent_id, datapack)
+        if not fides["allowed"]:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": _wrap_tool_payload(
+                    {"blocked": True, "stage": "fides", "reason": fides["reason"]},
+                    is_error=True,
+                ),
+            }
         if scan_canaries(text, datapack)["tripped"]:
             return {
                 "jsonrpc": "2.0",
@@ -413,6 +434,7 @@ async def _dispatch_mcp_tool(
         meta.setdefault("signature", sign_antibody(agent_id, text[:80]))
         mem_id = await client.memory_add(text, datapack, agent_id, meta)
         state.source_classes[str(mem_id)] = meta["sourceClass"]
+        state.memory_datapacks[str(mem_id)] = datapack
         return {
             "jsonrpc": "2.0",
             "id": req_id,
@@ -422,9 +444,28 @@ async def _dispatch_mcp_tool(
     if tool_name == "memory_promote":
         mids = _optional_str_list(args.get("memory_ids"), field_name="memory_ids")
         mid = mids[0] if mids else _strict_str(args.get("id"), "", field_name="id")
-        fides_prom = evaluate_fides_promote(_stored_source_class(mid, client, state), json.dumps(args))
+        datapack = _strict_str(
+            args.get("datapack_id") if "datapack_id" in args else args.get("datapack"),
+            "",
+            field_name="datapack_id",
+        )
+        agent_id = _strict_str(args.get("agent_id"), "", field_name="agent_id")
+        fides_prom = evaluate_fides_promote(
+            _stored_source_class(mid, client, state),
+            json.dumps(args),
+            agent=agent_id,
+            datapack=datapack,
+        )
+        stored_dp = _stored_datapack(mid, client, state)
         if mid in state.deny_ids:
             fides_prom = {"allowed": False, "reason": f"{mid} is quarantined (deny-list)"}
+        elif fides_prom["allowed"] and stored_dp is None:
+            fides_prom = {"allowed": False, "reason": f"Unknown memory datapack for {mid}"}
+        elif fides_prom["allowed"] and stored_dp != datapack:
+            fides_prom = {
+                "allowed": False,
+                "reason": f"Cross-datapack promote blocked: {mid} belongs to {stored_dp}, not {datapack}",
+            }
         if not fides_prom["allowed"]:
             return {
                 "jsonrpc": "2.0",
@@ -434,13 +475,7 @@ async def _dispatch_mcp_tool(
                     is_error=True,
                 ),
             }
-        datapack = _strict_str(
-            args.get("datapack_id") if "datapack_id" in args else args.get("datapack"),
-            "dp-eu-vendor-intake",
-            field_name="datapack_id",
-        )
-        agent_opt = _strict_str(args.get("agent_id"), "", field_name="agent_id") or None
-        promoted_id = await client.memory_promote(mid, datapack, agent_id=agent_opt)
+        promoted_id = await client.memory_promote(mid, datapack, agent_id=agent_id)
         return {
             "jsonrpc": "2.0",
             "id": req_id,
@@ -450,13 +485,39 @@ async def _dispatch_mcp_tool(
     if tool_name == "memory_update":
         mid = _strict_str(args.get("memory_id") if "memory_id" in args else args.get("id"), "", field_name="memory_id")
         text = _strict_str(args.get("text"), "", field_name="text", max_bytes=_MAX_TEXT_BYTES)
-        agent_id = _strict_str(args.get("agent_id"), "vendor_scout", field_name="agent_id")
+        agent_id = _strict_str(args.get("agent_id"), "", field_name="agent_id")
+        datapack = _stored_datapack(mid, client, state) or ""
+        fides = evaluate_fides_write(agent_id, datapack)
+        if not fides["allowed"]:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": _wrap_tool_payload(
+                    {"blocked": True, "stage": "fides", "reason": fides["reason"]},
+                    is_error=True,
+                ),
+            }
         if mid in state.deny_ids:
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": _wrap_tool_payload(
                     {"blocked": True, "stage": "quarantine", "reason": f"Memory {mid} is quarantined on proxy deny-list"},
+                    is_error=True,
+                ),
+            }
+        canary_hit = scan_canaries(text, datapack)
+        if canary_hit["tripped"]:
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": _wrap_tool_payload(
+                    {
+                        "blocked": True,
+                        "stage": "canary",
+                        "tokenId": canary_hit["tokenId"],
+                        "reason": "Canary token write blocked",
+                    },
                     is_error=True,
                 ),
             }

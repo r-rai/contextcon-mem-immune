@@ -22,10 +22,12 @@ class ImmuneProxyState:
         self.revoked_antibodies: set[str] = set()
         self.antibodies: dict[str, dict[str, Any]] = {}
         self.source_classes: dict[str, str] = {}  # memory id -> class recorded at memory_add
+        self.memory_datapacks: dict[str, str] = {}  # memory id -> datapack recorded at memory_add
 
     def reset(self) -> None:
         self.deny_ids.clear()
         self.source_classes.clear()
+        self.memory_datapacks.clear()
         self.revoked_antibodies.clear()
         self.antibodies.clear()
 

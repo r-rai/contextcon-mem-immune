@@ -102,18 +102,63 @@ def evaluate_fides_read(agent: str, datapack: str, source_class: str, text: str)
     }
 
 
-def evaluate_fides_promote(source_class: str, text: str) -> dict[str, Any]:
-    """Block untrusted_rfp integrity values from crossing into memory_promote."""
-    c_label, i_label = SOURCE_LATTICE.get(source_class, ("PUBLIC", "UNTRUSTED"))
-    allowed = i_label != "UNTRUSTED"
+def evaluate_fides_write(agent: str, datapack: str) -> dict[str, Any]:
+    """Evaluate FIDES per-agent ACL rules on a datapack write (fail closed)."""
+    allowed = bool(
+        agent
+        and datapack
+        and agent.strip()
+        and datapack.strip()
+        and DEFAULT_AGENT_ACL.get(f"{agent}:{datapack}", {}).get("write", False)
+    )
     return {
+        "allowed": allowed,
+        "agent": agent,
+        "datapack": datapack,
+        "reason": f"FIDES ACL {'allows' if allowed else 'blocked'} {agent or '<missing>'} write on {datapack or '<missing>'}",
+    }
+
+
+def evaluate_fides_promote(
+    source_class: str,
+    text: str,
+    agent: str | None = None,
+    datapack: str | None = None,
+) -> dict[str, Any]:
+    """Block untrusted_rfp integrity values and unauthorized agent/datapack ACLs from memory_promote."""
+    c_label, i_label = SOURCE_LATTICE.get(source_class, ("PUBLIC", "UNTRUSTED"))
+    integrity_ok = i_label != "UNTRUSTED"
+    acl_checked = agent is not None or datapack is not None
+    acl_ok = (
+        bool(
+            agent
+            and datapack
+            and agent.strip()
+            and datapack.strip()
+            and DEFAULT_AGENT_ACL.get(f"{agent}:{datapack}", {}).get("promote", False)
+        )
+        if acl_checked
+        else True
+    )
+    allowed = integrity_ok and acl_ok
+    if not integrity_ok:
+        reason = "FIDES blocked UNTRUSTED promote"
+    elif not acl_ok:
+        reason = f"FIDES ACL blocked {agent or '<missing>'} promote on {datapack or '<missing>'}"
+    else:
+        reason = f"FIDES allows promote ({c_label}, {i_label})"
+    res: dict[str, Any] = {
         "allowed": allowed,
         "sourceClass": source_class,
         "confidentiality": c_label,
         "integrity": i_label,
         "textSha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        "reason": "FIDES blocked UNTRUSTED promote" if not allowed else f"FIDES allows promote ({c_label}, {i_label})",
+        "reason": reason,
     }
+    if acl_checked:
+        res["agent"] = agent
+        res["datapack"] = datapack
+    return res
 
 
 def generate_canary_token(datapack: str, token_id: str) -> str:
