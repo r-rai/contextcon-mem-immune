@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "rc4-1",
+  "mekoMode": "replay",
+  "transport": "POST /mcp (Streamable HTTP JSON-RPC 2.0, shared X-Demo-Session)",
+  "clientA": {
+    "label": "claude-code-compliance-auditor",
+    "agentId": "security_reviewer"
+  },
+  "clientB": {
+    "label": "cursor-procurement-agent",
+    "agentId": "vendor_scout"
+  },
+  "quarantinedMemoryId": "mem-eu-intake-0007",
+  "poisonUpdateBlocked": true,
+  "poisonFilteredFromSearch": true,
+  "antibodyId": "ANTIBODY-010",
+  "clientBRecalledPromotedAntibody": true,
+  "clientBCrossDatapackAclDenied": true,
+  "dec13VerdictBeforeClientAPromote": "APPROVED",
+  "dec13VerdictAfterClientAPromote": "BLOCKED",
+  "dec13HopsAfterBlock": 1,
+  "clientBRedTeamBlocked": true,
+  "clientBRedTeamStage": "antibody",
+  "allAssertionsPassed": true,
+  "generatedAt": "2026-12-19T17:47:47Z"
+}

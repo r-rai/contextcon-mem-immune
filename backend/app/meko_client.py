@@ -20,7 +20,8 @@ from app.schemas import DecisionTrace, RunLabel, SeedData
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SEED_PATH = ROOT / "seed" / "demo-data.json"
 
-_DATAPACK_MAP_CACHE: dict[tuple[str, int, int], dict[str, str]] = {}
+_DATAPACK_MAP_CACHE: dict[tuple[str, int, int], tuple[dict[str, str], str | None]] = {}
+_UNSET: Any = object()
 
 
 class _MekoSessionExpiredError(RuntimeError):
@@ -149,6 +150,24 @@ def _extract_items(payload: Any) -> list[dict[str, Any]]:
     return []
 
 
+
+_WRITE_TOOLS = frozenset(
+    {"memory_add", "memory_update", "memory_promote", "artifact_put", "conversation_create", "conversation_add_message"}
+)
+_write_window = {"start": 0.0, "used": 0}
+
+
+def _take_write_budget() -> bool:
+    """Process-wide cap on Meko writes per rolling hour window (MEKO_WRITE_BUDGET_PER_HOUR, default 120)."""
+    limit = int(os.getenv("MEKO_WRITE_BUDGET_PER_HOUR", "120"))
+    now = time.monotonic()
+    if now - _write_window["start"] >= 3600.0:
+        _write_window["start"], _write_window["used"] = now, 0
+    if _write_window["used"] >= limit:
+        return False
+    _write_window["used"] += 1
+    return True
+
 class MekoClient:
     """Async Meko MCP client with deterministic replay fallback on missing key or timeout."""
 
@@ -174,13 +193,15 @@ class MekoClient:
         self.api_key = os.getenv("MEKO_API_KEY", "").strip()
         self.local_token = self._resolve_local_token()
 
-        self._fallback_used_var: ContextVar[bool] = ContextVar(
+        self._fallback_used_last: bool = self.configured_mode == "replay"
+        self._last_error_last: str | None = None
+        self._fallback_used_var: ContextVar[Any] = ContextVar(
             f"meko_fallback_used_{id(self)}",
-            default=(self.configured_mode == "replay"),
+            default=_UNSET,
         )
-        self._last_error_var: ContextVar[str | None] = ContextVar(
+        self._last_error_var: ContextVar[Any] = ContextVar(
             f"meko_last_error_{id(self)}",
-            default=None,
+            default=_UNSET,
         )
         self._http_client: httpx.AsyncClient | None = None
         self._init_lock = asyncio.Lock()
@@ -190,7 +211,9 @@ class MekoClient:
         self._tool_schemas: dict[str, dict[str, Any]] = {}
         self._tool_required: dict[str, set[str]] = {}
         self._default_conversation_id: str | None = None
-        self._datapack_map: dict[str, str] = self._load_datapack_map()
+        self._datapack_map: dict[str, str] = {}
+        if self.configured_mode == "cloud":  # the UUID map and bootstrap conversation exist only in Meko Cloud
+            self._datapack_map, self._default_conversation_id = self._load_datapack_map()
 
         # Replay state loaded lazily from seed/demo-data.json
         self._seed_cache: SeedData | None = None
@@ -200,18 +223,23 @@ class MekoClient:
 
     @property
     def fallback_used(self) -> bool:
-        return self._fallback_used_var.get()
+        val = self._fallback_used_var.get()
+        return self._fallback_used_last if val is _UNSET else bool(val)
 
     @fallback_used.setter
     def fallback_used(self, value: bool) -> None:
-        self._fallback_used_var.set(bool(value))
+        flag = bool(value)
+        self._fallback_used_last = flag
+        self._fallback_used_var.set(flag)
 
     @property
     def last_error(self) -> str | None:
-        return self._last_error_var.get()
+        val = self._last_error_var.get()
+        return self._last_error_last if val is _UNSET else val
 
     @last_error.setter
     def last_error(self, value: str | None) -> None:
+        self._last_error_last = value
         self._last_error_var.set(value)
 
     def _get_http_client(self) -> httpx.AsyncClient:
@@ -225,10 +253,10 @@ class MekoClient:
         self._http_client = None
 
     @staticmethod
-    def _load_datapack_map() -> dict[str, str]:
+    def _load_datapack_map() -> tuple[dict[str, str], str | None]:
         raw_path = os.getenv("MEKO_DATAPACK_MAP_FILE", "docs/evidence/rc3-meko-datapacks.json").strip()
         if not raw_path:
-            return {}
+            return {}, None
         path = Path(raw_path)
         if not path.is_absolute():
             path = ROOT / path
@@ -236,31 +264,31 @@ class MekoClient:
             resolved = path.resolve()
             st = resolved.stat()
         except OSError:
-            return {}
+            return {}, None
         if not resolved.is_file():
-            return {}
+            return {}, None
         cache_key = (str(resolved), st.st_mtime_ns, st.st_size)
         cached = _DATAPACK_MAP_CACHE.get(cache_key)
         if cached is not None:
-            return dict(cached)
+            cached_map, cached_bootstrap = cached
+            return dict(cached_map), cached_bootstrap
         try:
             payload = json.loads(resolved.read_text(encoding="utf-8"))
         except Exception:
-            return {}
-        if isinstance(payload, dict) and isinstance(payload.get("datapacks"), dict):
-            source = payload["datapacks"]
-        elif isinstance(payload, dict):
-            source = payload
-        else:
-            return {}
+            return {}, None
+        if not isinstance(payload, dict):
+            return {}, None
+        boot = payload.get("bootstrapConversationId")
+        bootstrap = boot.strip() if isinstance(boot, str) and boot.strip() else None
+        source = payload["datapacks"] if isinstance(payload.get("datapacks"), dict) else payload
         out: dict[str, str] = {}
         for k, v in source.items():
             if isinstance(k, str) and isinstance(v, str) and v.strip():
                 out[k] = v.strip()
             elif isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("id"), str):
                 out[k] = v["id"].strip()
-        _DATAPACK_MAP_CACHE[cache_key] = out
-        return dict(out)
+        _DATAPACK_MAP_CACHE[cache_key] = (out, bootstrap)
+        return dict(out), bootstrap
 
     @staticmethod
     def _resolve_local_token() -> str:
@@ -424,6 +452,8 @@ class MekoClient:
         async with self._init_lock:
             if self._default_conversation_id:
                 return self._default_conversation_id
+            if not _take_write_budget():
+                raise RuntimeError("Meko write budget exhausted for this hour")
             rpc = await self._rpc(
                 client,
                 mode,
@@ -481,6 +511,11 @@ class MekoClient:
         mode = self._effective_mode()
         if mode == "replay":
             self.fallback_used = True
+            return replay_fn()
+        if tool_name in _WRITE_TOOLS and not _take_write_budget():
+            # Public visitors must not drain the owner's Meko account: degrade to the labeled fallback.
+            self.fallback_used = True
+            self.last_error = "Meko write budget exhausted for this hour"
             return replay_fn()
         try:
             result = await self._call_remote(tool_name, arguments, mode)

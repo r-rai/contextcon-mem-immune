@@ -269,6 +269,7 @@ def test_mcp_five_sequential_searches_use_9_posts_and_1_async_client(monkeypatch
     monkeypatch.setenv("MEKO_MODE", "cloud")
     monkeypatch.setenv("MEKO_API_KEY", "mko-test-key")
     monkeypatch.setenv("MCP_PROXY_TOKEN", "proxy-secret")
+    monkeypatch.setenv("MEKO_DATAPACK_MAP_FILE", "")
     monkeypatch.setattr(
         app_main,
         "MekoClient",
@@ -412,6 +413,7 @@ def test_concurrent_startup_runs_single_handshake_and_parallel_tool_calls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("MEKO_API_KEY", "mko-test-key")
+    monkeypatch.setenv("MEKO_DATAPACK_MAP_FILE", "")
     mock = _CountingCloudMock()
     in_flight = 0
     max_in_flight = 0
@@ -558,7 +560,10 @@ def test_timeout_and_unreachable_fallback_labels_proxy_fallback(monkeypatch: pyt
 
 def test_datapack_map_cached_by_path_and_mtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     dp_file = tmp_path / "datapacks.json"
-    dp_file.write_text(json.dumps({"datapacks": {"dp-eu-vendor-intake": "uuid-v1"}}), encoding="utf-8")
+    dp_file.write_text(
+        json.dumps({"bootstrapConversationId": "boot-v1", "datapacks": {"dp-eu-vendor-intake": "uuid-v1"}}),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("MEKO_DATAPACK_MAP_FILE", str(dp_file))
 
     read_count = 0
@@ -573,16 +578,21 @@ def test_datapack_map_cached_by_path_and_mtime(tmp_path: Path, monkeypatch: pyte
     monkeypatch.setattr(Path, "read_text", _counting_read_text)
 
     for _ in range(5):
-        c = MekoClient(mode="replay")
+        c = MekoClient(mode="cloud")
         assert c._datapack_map["dp-eu-vendor-intake"] == "uuid-v1"
+        assert c._default_conversation_id == "boot-v1"
     assert read_count == 1
 
     # Updating content + mtime invalidates cache cleanly
-    dp_file.write_text(json.dumps({"datapacks": {"dp-eu-vendor-intake": "uuid-v2-updated"}}), encoding="utf-8")
+    dp_file.write_text(
+        json.dumps({"bootstrapConversationId": "boot-v2", "datapacks": {"dp-eu-vendor-intake": "uuid-v2-updated"}}),
+        encoding="utf-8",
+    )
     st = dp_file.stat()
     os.utime(dp_file, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
-    c2 = MekoClient(mode="replay")
+    c2 = MekoClient(mode="cloud")
     assert c2._datapack_map["dp-eu-vendor-intake"] == "uuid-v2-updated"
+    assert c2._default_conversation_id == "boot-v2"
     assert read_count == 2
 
 
