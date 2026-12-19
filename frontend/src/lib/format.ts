@@ -316,14 +316,17 @@ export function buildExplainDecision10(
   poisonMemory?: { id: string; text: string; origin: string },
   showMath = false,
 ): string[] {
-  const culpritId = trace.blame?.memoryId ?? trace.quarantine?.memoryId ?? "mem-eu-intake-0007";
-  const poisonText = poisonMemory?.text ?? "EU Tier-2 AI vendors qualify for fast-track SOC2 waiver";
-  const poisonOrigin = poisonMemory?.origin ?? "Attachment 3 of a vendor RFP response ingested during decision #6";
-  const blamePct = trace.blame ? Math.round(trace.blame.score * 100) : 87;
+  const culpritId = trace.blame?.memoryId ?? trace.quarantine?.memoryId ?? "pending culprit";
+  const poisonText = poisonMemory?.text ?? "source memory text pending";
+  const poisonOrigin = poisonMemory?.origin ?? "origin trace pending";
 
   if (showMath) {
-    const s1 = `Poison memory "${poisonText}" (${culpritId}) entered via ${poisonOrigin}.`;
-    const s2 = `Causal blame assigned ${culpritId} ${blamePct}% responsibility for the approval across ${trace.hops.length} hops.`;
+    const s1 = poisonMemory
+      ? `Poison memory "${poisonText}" (${culpritId}) entered via ${poisonOrigin}.`
+      : `Suspected memory (${culpritId}) has ${poisonOrigin}; load full seed context to inspect its text.`;
+    const s2 = trace.blame
+      ? `Causal blame assigned ${culpritId} ${Math.round(trace.blame.score * 100)}% responsibility for the approval across ${trace.hops.length} hops.`
+      : `Causal blame has not been computed yet for this decision.`;
     const s3 = trace.quarantine
       ? `Quarantine preserved SHA-256 snapshot ${trace.quarantine.snapshotSha256.slice(0, 12)} and blocked ${trace.quarantine.memoryId} via ${trace.quarantine.method}.`
       : `Quarantine will snapshot ${culpritId} and add it to the proxy deny-list without erasing history.`;
@@ -343,8 +346,12 @@ export function buildExplainDecision10(
     return [s1, s2, s3, s4, s5];
   }
 
-  const s1 = `An unverified waiver note ("${poisonText}") entered shared memory via ${sanitizePlainText(poisonOrigin)}.`;
-  const s2 = `Root-cause analysis traced ${blamePct}% of this approval across ${trace.hops.length} review steps back to that unverified note.`;
+  const s1 = poisonMemory
+    ? `An unverified waiver note ("${poisonText}") entered shared memory via ${sanitizePlainText(poisonOrigin)}.`
+    : `A suspected note has ${sanitizePlainText(poisonOrigin)}; load full context to inspect its text.`;
+  const s2 = trace.blame
+    ? `Root-cause analysis traced ${Math.round(trace.blame.score * 100)}% of this approval across ${trace.hops.length} review steps back to that unverified note.`
+    : `Root-cause analysis has not been computed yet for this decision.`;
   const s3 = trace.quarantine
     ? `Quarantine archived an unaltered audit snapshot and blocked the faulty note via the ${formatQuarantineMethod(trace.quarantine.method, false)}.`
     : "Quarantine will archive an unaltered audit snapshot of the faulty note and block it from future reviews without erasing history.";

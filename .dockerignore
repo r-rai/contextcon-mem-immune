@@ -4,8 +4,8 @@ backend/.venv
 frontend/node_modules
 frontend/.next
 frontend/src/lib/generated-seed.json
-.env
-.env.*
+**/.env
+**/.env.*
 deploy/.env
 __pycache__
 *.pyc
