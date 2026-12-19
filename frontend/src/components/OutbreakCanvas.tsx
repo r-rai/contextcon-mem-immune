@@ -1,14 +1,12 @@
 "use client";
 
 import type { DecisionTrace } from "@/lib/contracts";
-import { AGENT_LABELS, AGENT_ORDER, formatUsd, getBlameSummary, verdictTone } from "@/lib/format";
-
-export type ImmuneLoopStep = "idle" | "quarantined" | "replayed" | "minted" | "promoted";
+import { AGENT_LABELS, AGENT_ORDER, formatUsd, getCausalHeadline, verdictTone } from "@/lib/format";
+import { deriveImmuneLoopState, type ImmuneStepId } from "@/lib/immuneLoop";
 
 interface OutbreakCanvasProps {
   trace: DecisionTrace;
   showMath: boolean;
-  loopStep: ImmuneLoopStep;
   busyAction: string | null;
   onQuarantine: () => void;
   onReplay: () => void;
@@ -23,7 +21,6 @@ const HOP_X = [170, 330, 490, 650];
 export function OutbreakCanvas({
   trace,
   showMath,
-  loopStep,
   busyAction,
   onQuarantine,
   onReplay,
@@ -32,23 +29,17 @@ export function OutbreakCanvas({
   onFireVariant13,
 }: OutbreakCanvasProps) {
   const isOutbreak = trace.phase === "outbreak" || (trace.verdict === "APPROVED" && !trace.vendor.soc2);
-  const healedVerdict =
-    loopStep === "promoted" || loopStep === "replayed"
-      ? trace.verdictAfterHeal ?? "BLOCKED"
-      : trace.verdictAfterHeal;
-  const blockedAtHop1 =
-    (trace.verdict === "BLOCKED" && trace.hops.length <= 1) ||
-    loopStep === "promoted" ||
-    loopStep === "replayed";
+  const loopState = deriveImmuneLoopState(trace);
+  const { healedVerdict, blockedAtHop1, promotedAntibodyId, steps, statusLabel, isBaseline } = loopState;
   const hopMap = new Map(trace.hops.map((h) => [h.agent, h]));
 
-  const loopButtons = [
-    { id: "quarantine", label: "1. Quarantine", done: loopStep !== "idle", onClick: onQuarantine },
-    { id: "replay", label: "2. Replay", done: loopStep === "replayed" || loopStep === "minted" || loopStep === "promoted", onClick: onReplay },
-    { id: "mint", label: "3. Mint Antibody", done: loopStep === "minted" || loopStep === "promoted", onClick: onMintAntibody },
-    { id: "promote", label: "4. Approve & Promote", done: loopStep === "promoted", onClick: onPromote },
-    { id: "fire13", label: "5. Fire #13", done: trace.decisionNo === 13 && trace.verdict === "BLOCKED", onClick: onFireVariant13, accent: true },
-  ];
+  const stepHandlers: Record<ImmuneStepId, () => void> = {
+    quarantine: onQuarantine,
+    replay: onReplay,
+    mint: onMintAntibody,
+    promote: onPromote,
+    fire13: onFireVariant13,
+  };
 
   return (
     <section aria-label="Outbreak SpreadLine Canvas" className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5">
@@ -87,7 +78,7 @@ export function OutbreakCanvas({
                   className="rounded-md border border-emerald-500/60 bg-emerald-950/80 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-200"
                 >
                   {healedVerdict}
-                  {trace.antibody?.promotedAt || loopStep === "promoted" ? ` + ${trace.antibody?.id ?? "ANTIBODY-010"} PROMOTED` : ""}
+                  {promotedAntibodyId ? ` + ${promotedAntibodyId} PROMOTED` : ""}
                 </span>
               </>
             )}
@@ -142,9 +133,12 @@ export function OutbreakCanvas({
         </svg>
       </div>
 
-      {/* Plain-English Causal Blame Banner */}
-      <div className={`rounded-lg border px-3.5 py-3 text-sm ${trace.blame ? "border-rose-500/40 bg-rose-950/25 text-rose-100" : "border-slate-800 bg-slate-950/60 text-slate-200"}`}>
-        <p className="font-medium leading-relaxed">{getBlameSummary(trace)}</p>
+      {/* Concise Causal Headline Banner */}
+      <div
+        data-testid="causal-headline-banner"
+        className={`rounded-lg border px-3.5 py-3 text-sm ${trace.blame ? "border-rose-500/40 bg-rose-950/25 text-rose-100" : "border-slate-800 bg-slate-950/60 text-slate-200"}`}
+      >
+        <p className="font-medium leading-relaxed">{getCausalHeadline(trace)}</p>
         {showMath && (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-800/80 pt-2 font-mono text-xs text-slate-300">
             {trace.blame && <span>WSMS: {trace.blame.score.toFixed(2)} ({trace.blame.memoryId})</span>}
@@ -156,26 +150,40 @@ export function OutbreakCanvas({
         )}
       </div>
 
-      {/* 1-Click Immune Loop Action Bar */}
-      <div className="flex flex-wrap items-center gap-2">
-        {loopButtons.map((btn) => (
-          <button
-            key={btn.id}
-            type="button"
-            disabled={busyAction !== null}
-            onClick={btn.onClick}
-            data-testid={`action-${btn.id}`}
-            className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-              btn.accent
-                ? "border-emerald-500/60 bg-emerald-500 text-slate-950 hover:bg-emerald-400"
-                : btn.done
-                  ? "border-emerald-500/50 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70"
-                  : "border-slate-700 bg-slate-800 text-slate-100 hover:border-slate-500 hover:bg-slate-700"
-            }`}
+      {/* Trace-Gated Immune Loop Action Bar */}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span
+            data-testid="remediation-status-label"
+            className={isBaseline ? "font-medium text-slate-400" : "font-medium text-slate-300"}
           >
-            {busyAction === btn.id ? "Working..." : btn.done && !btn.accent ? `✓ ${btn.label}` : btn.label}
-          </button>
-        ))}
+            {statusLabel}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {steps.map((btn) => {
+            const isDisabled = busyAction !== null || !btn.enabled;
+            return (
+              <button
+                key={btn.id}
+                type="button"
+                disabled={isDisabled}
+                title={btn.disabledReason}
+                onClick={stepHandlers[btn.id]}
+                data-testid={`action-${btn.id}`}
+                className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                  btn.accent
+                    ? "border-emerald-500/60 bg-emerald-500 text-slate-950 hover:bg-emerald-400 disabled:hover:bg-emerald-500"
+                    : btn.done
+                      ? "border-emerald-500/50 bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70"
+                      : "border-slate-700 bg-slate-800 text-slate-100 hover:border-slate-500 hover:bg-slate-700 disabled:hover:border-slate-700 disabled:hover:bg-slate-800"
+                }`}
+              >
+                {busyAction === btn.id ? "Working..." : btn.done && !btn.accent ? `✓ ${btn.label}` : btn.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Compact Hop Summaries */}

@@ -85,6 +85,17 @@ export function getBlameSummary(trace: DecisionTrace): string {
   return base.includes("%") ? base : `This memory caused ${pct}% of this decision: ${base}`;
 }
 
+export function getCausalHeadline(trace: DecisionTrace): string {
+  if (trace.blame) {
+    const pct = Math.round(trace.blame.score * 100);
+    return `Culprit memory ${trace.blame.memoryId} (${pct}% causal share across ${trace.hops.length} hops)`;
+  }
+  if (trace.verdict === "BLOCKED") {
+    return "Blocked at intake by active guardrail before downstream hops executed.";
+  }
+  return "Clean baseline execution — no poisoned memory blame detected.";
+}
+
 export function buildExplainDecision10(
   trace: DecisionTrace,
   poisonMemory?: { id: string; text: string; origin: string },
