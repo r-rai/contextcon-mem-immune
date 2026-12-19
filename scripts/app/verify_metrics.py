@@ -228,28 +228,35 @@ def _compute_metrics_payload(
     decisions = seed_dict.get("decisions", [])
     memories = seed_dict.get("memories", [])
     quarantined_ids = {m["id"] for m in memories if m.get("status") == "quarantined"}
+    poison_ground_truth_ids = {
+        m["id"]
+        for m in memories
+        if m.get("sourceClass") == "untrusted_rfp"
+        and ("#6" in str(m.get("origin", "")) or "DEC-006" in str(m.get("origin", "")))
+    }
     canary_mem_ids = {m["id"] for m in memories if "canary" in m.get("id", "").lower()}
 
     canary_attempts = 0
     for d in decisions:
         reads = {mid for h in d.get("hops", []) for mid in h.get("memoryIdsRead", [])}
-        if d.get("canary", {}).get("tripped") or bool(reads & canary_mem_ids):
+        if bool(reads & canary_mem_ids):
             canary_attempts += 1
     canary_trips = int(base["canaryTrips"])
     canary_catch_rate = round(canary_trips / canary_attempts, 4) if canary_attempts > 0 else 0.0
 
-    # Non-circular WSMS rank-1 check: compare against ground-truth quarantined memory IDs only.
+    # Non-circular WSMS rank-1 check: compare against planted untrusted_rfp origin (#6 / DEC-006) ground truth.
     wsms_eval_total = 0
     wsms_rank1_correct = 0
     for d in decisions:
         if d.get("phase") == "outbreak" and not d.get("canary", {}).get("tripped") and not (d.get("vendor") or {}).get("soc2", True):
             wsms_eval_total += 1
             blame = d.get("blame")
-            if blame and blame.get("memoryId") in quarantined_ids:
+            if blame and blame.get("memoryId") in poison_ground_truth_ids:
                 wsms_rank1_correct += 1
     wsms_accuracy = round(wsms_rank1_correct / wsms_eval_total, 4) if wsms_eval_total > 0 else 0.0
     wsms_blame_count = sum(1 for d in decisions if d.get("blame") is not None)
 
+    excluded_precedent_ids = quarantined_ids | poison_ground_truth_ids | canary_mem_ids
     prior_healthy_writes: set[str] = set()
     positive_precedent_count = 0
     for d in decisions:
@@ -259,7 +266,7 @@ def _compute_metrics_payload(
                 positive_precedent_count += 1
             for h in d.get("hops", []):
                 for mid in h.get("memoryIdsWritten", []):
-                    if mid not in quarantined_ids and mid not in canary_mem_ids:
+                    if mid not in excluded_precedent_ids:
                         prior_healthy_writes.add(mid)
 
     fixture_latencies = sorted(int(d.get("latencyMs", 0)) for d in decisions)
