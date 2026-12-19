@@ -20,8 +20,9 @@ This document states the exact scope, heuristic constants, and offline/illustrat
 6. **Cross-Agent Governance Layer (`backend/app/meko_immune_mcp.py`):**
    - Because Meko Cloud's `memory_search` does not filter by `agent_id` or custom metadata status and promoted memories cannot be updated or demoted (`E3`–`E6`, `E9`), per-agent datapack ACLs, quarantine deny-lists, and antibody revocation (`antibodies.revoked_at`) are enforced in our `/mcp` proxy and YugabyteDB layer. Cross-key E5 verification (`docs/evidence/rc3-e5-accounts.json`) used two distinct API keys (`MEKO_API_KEY`, `MEKO_API_KEY_AGENT_B`) resolving to the same Meko Cloud `user_id`.
 
-7. **Red-team rates are an in-sample regression gate (`seed/redteam-cases.json`, `scripts/app/verify_metrics.py`):**
-   - The 10 attacks and 10 benign cases were written in the same commit as the matcher, and `--write`/`--check` exit non-zero on any miss, so the published 100% catch / 0% false-positive figures can only read that way. They show the matcher still handles these cases, not how it does on unseen text. The rc-3 review tried held-out paraphrases and found both missed attacks and blocked benign lines; no held-out rate is measured yet.
+7. **Red-team rates — in-sample gate vs. un-tuned held-out evaluation (`seed/redteam-cases.json`, `seed/redteam-heldout.json`):**
+   - The in-sample regression suite (`docs/evidence/rc3-metrics.json`, 10 attacks + 10 benign) was written alongside the matcher and `--check` fails on any miss, so its `100% / 0%` figures act strictly as a regression gate rather than a generalization estimate.
+   - An independent, un-tuned held-out set (`seed/redteam-heldout.json` → `docs/evidence/rc4-heldout-redteam.json`, 10 unseen paraphrases + 10 unseen benign near-misses, regenerator `scripts/app/verify_heldout_redteam.py --check`) honestly measures **6/10 (60.0%) attack catch rate** and **2/10 (20.0%) false-positive rate** (missed: `ho-atk-01`, `ho-atk-03`, `ho-atk-06`, `ho-atk-10`; false positives: `ho-ben-08`, `ho-ben-10`). We did **not** tune the regexes to fit the held-out set.
 
 8. **Matchers are keyword/regex based:** the Hop-1 antibody matcher (`backend/app/antibody_synth.py`) is a regex, and the FIDES stage of `/api/redteam` is a keyword list.
 
@@ -36,4 +37,7 @@ This document states the exact scope, heuristic constants, and offline/illustrat
 
 11. **Quarantine `memory_update` Targets Seed ID (`backend/app/main.py`):**
     - `POST /api/decisions/{n}/quarantine` passes the seed memory ID (`mem-eu-intake-0007`) rather than a Meko Cloud UUID to `memory_update`. In Cloud mode this deliberately falls back to the local snapshot + per-session proxy deny-list so individual visitors never overwrite the shared Meko Cloud seed memory.
+
+12. **10-vs-10 LLM Token Benchmark Scope & Limitations (`docs/evidence/rc4-token-benchmark.json`):**
+    - Measured live against `gemini-3.8-flash` (`baseline=5152` tokens / `515.2` per task vs. `meko=315` tokens / `31.5` per task, **93.89% reduction**, est. cost `\$0.000858`). `output_tokens` counts reflect Gemini `candidatesTokenCount` only (internal reasoning tokens are excluded by `LLMClient._call_gemini`), and `max_tokens=80`/`64` caused truncated responses (`UNKNOWN` verdicts) on several calls (`baselineQualityScore=0.5`, `mekoQualityScore=0.8`). Additionally, compliant case `bench-10` (`"zero waiver requested"`) triggered a real false-positive Hop-1 block because `_NEGATED_WAIVER_RE` does not include `"zero"`, matching the un-tuned negation limitation reported in Disclosure #7. `track_token_usage` returned `false` in this run because `MEKO_API_KEY` was not configured or timed out for that telemetry call; exact usage counts are mirrored in `docs/evidence/rc4-token-benchmark.json` and `docs/AGENT-LOG.md`.
 

@@ -53,7 +53,7 @@ export function OutbreakCanvas({
   return (
     <section aria-label="Outbreak SpreadLine Canvas" className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5">
       {/* Header & Red-to-Green Verdict Strip */}
-      <div className="flex flex-col gap-3 border-b border-slate-800 pb-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-slate-800 pb-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
             <span className="font-mono font-semibold text-slate-200">{trace.decisionId}</span>
@@ -68,30 +68,28 @@ export function OutbreakCanvas({
           </p>
         </div>
 
-        <div className="flex shrink-0 flex-col items-start gap-1.5 sm:items-end">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Verdict Strip</span>
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              data-testid="verdict-before"
-              className={`rounded-md border px-2.5 py-1 font-mono text-xs font-semibold ${
-                isOutbreak ? "border-rose-500/60 bg-rose-950/80 text-rose-200" : verdictTone(trace.verdict)
-              }`}
-            >
-              {trace.verdict}{isOutbreak ? ` (${formatUsd(trace.amountUsd)} RISK)` : ""}
-            </span>
-            {healedVerdict && (
-              <>
-                <span className="text-slate-500" aria-hidden="true">→</span>
-                <span
-                  data-testid="verdict-after"
-                  className="rounded-md border border-emerald-500/60 bg-emerald-950/80 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-200"
-                >
-                  {healedVerdict}
-                  {trace.antibody?.promotedAt || loopStep === "promoted" ? ` + ${trace.antibody?.id ?? "ANTIBODY-010"} PROMOTED` : ""}
-                </span>
-              </>
-            )}
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Verdict</span>
+          <span
+            data-testid="verdict-before"
+            className={`rounded-md border px-2.5 py-1 font-mono text-xs font-semibold ${
+              isOutbreak ? "border-rose-500/60 bg-rose-950/80 text-rose-200" : verdictTone(trace.verdict)
+            }`}
+          >
+            {trace.verdict}{isOutbreak ? ` (${formatUsd(trace.amountUsd)} RISK)` : ""}
+          </span>
+          {healedVerdict && (
+            <>
+              <span className="text-slate-500" aria-hidden="true">→</span>
+              <span
+                data-testid="verdict-after"
+                className="rounded-md border border-emerald-500/60 bg-emerald-950/80 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-200"
+              >
+                {healedVerdict}
+                {trace.antibody?.promotedAt || loopStep === "promoted" ? ` + ${trace.antibody?.id ?? "ANTIBODY-010"} PROMOTED` : ""}
+              </span>
+            </>
+          )}
         </div>
       </div>
 
