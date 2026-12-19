@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, runRedTeam } from "@/lib/api";
 import type { RedTeamPreset, RedTeamResponse } from "@/lib/contracts";
+import { formatRedTeamReason, formatStageName } from "@/lib/format";
 
 interface RedTeamBarProps {
   showMath: boolean;
@@ -58,7 +59,7 @@ export function RedTeamBar({ showMath }: RedTeamBarProps) {
         <div>
           <h2 className="text-sm font-semibold text-white">Red-Team the CFO</h2>
           <p className="text-xs text-slate-400">
-            Zero-LLM deterministic guardrail probe for canary traps, waiver variants, and cap bypasses
+            Test compliance guardrails against data-leak traps, policy waiver variants, and spend-cap bypasses
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -119,10 +120,14 @@ export function RedTeamBar({ showMath }: RedTeamBarProps) {
             <span className="rounded bg-slate-950/80 px-2 py-0.5 font-mono font-semibold uppercase">
               {result.blocked ? "BLOCKED" : "ALLOWED"}
             </span>
-            <span>{result.reason}</span>
+            <span>{formatRedTeamReason(result, showMath)}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] opacity-85">
-            <span>stage:{result.stage}</span>
+          <div
+            className={`flex flex-wrap items-center gap-2 text-[11px] opacity-85 ${
+              showMath ? "font-mono" : ""
+            }`}
+          >
+            <span>{showMath ? `stage:${result.stage}` : `Check: ${formatStageName(result.stage, false)}`}</span>
             <span>{result.latencyMs}ms</span>
             {showMath && result.canary.tokenId && <span>canary:{result.canary.tokenId}</span>}
             {result.fallbackUsed && <span>Recorded Run</span>}

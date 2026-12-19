@@ -7,7 +7,14 @@ import type {
   SpendCapResponse,
 } from "@/lib/contracts";
 import { FALLBACK_MEMORIES } from "@/lib/fallback";
-import { buildExplainDecision10, formatUsd, getBlameSummary } from "@/lib/format";
+import {
+  buildExplainDecision10,
+  formatQuarantineMethod,
+  formatRecallSource,
+  formatSignerHandle,
+  formatUsd,
+  getBlameSummary,
+} from "@/lib/format";
 
 interface AuditReceiptDrawerProps {
   trace: DecisionTrace;
@@ -45,7 +52,7 @@ export function AuditReceiptDrawer({
   const poisonMemory = FALLBACK_MEMORIES.find(
     (m) => m.id === (trace.blame?.memoryId ?? trace.quarantine?.memoryId ?? "mem-eu-intake-0007"),
   );
-  const explainSentences = trace.decisionNo === 10 ? buildExplainDecision10(trace, poisonMemory) : null;
+  const explainSentences = trace.decisionNo === 10 ? buildExplainDecision10(trace, poisonMemory, showMath) : null;
 
   return (
     <aside
@@ -91,7 +98,7 @@ export function AuditReceiptDrawer({
         <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">2. Root Cause: </span>
           <span title="Provenance: Causal trace lineage across agent hops" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
-            {getBlameSummary(trace)}
+            {getBlameSummary(trace, showMath)}
           </span>
         </li>
         <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
@@ -180,16 +187,45 @@ export function AuditReceiptDrawer({
           <div className="mt-1.5 flex flex-col gap-1 text-slate-300">
             {trace.quarantine && (
               <span>
-                Quarantined <span className="font-mono">{trace.quarantine.memoryId}</span> via{" "}
-                <span className="font-mono">{trace.quarantine.method}</span> (original snapshot preserved)
+                {showMath ? (
+                  <>
+                    Quarantined <span className="font-mono">{trace.quarantine.memoryId}</span> via{" "}
+                    <span className="font-mono">{trace.quarantine.method}</span> (original snapshot preserved)
+                  </>
+                ) : (
+                  <>
+                    Faulty memory quarantined via {formatQuarantineMethod(trace.quarantine.method, false)} (original
+                    audit snapshot preserved)
+                  </>
+                )}
               </span>
             )}
             {trace.antibody && (
               <span>
-                Recall source: <span className="font-mono">{trace.antibody.recallSource}</span> • Status:{" "}
-                <span className={antibodyRevoked ? "text-amber-300" : "text-emerald-300"}>
-                  {antibodyRevoked ? "Revoked in proxy" : trace.antibody.promotedAt ? "Promoted" : "Minted"}
-                </span>
+                {showMath ? (
+                  <>
+                    Recall source: <span className="font-mono">{trace.antibody.recallSource}</span>
+                    {trace.antibody.signedBy && (
+                      <>
+                        {" "}
+                        • Signer: <span className="font-mono">{trace.antibody.signedBy}</span>
+                      </>
+                    )}{" "}
+                    • Status:{" "}
+                    <span className={antibodyRevoked ? "text-amber-300" : "text-emerald-300"}>
+                      {antibodyRevoked ? "Revoked in proxy" : trace.antibody.promotedAt ? "Promoted" : "Minted"}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Enforced via {formatRecallSource(trace.antibody.recallSource, false)}
+                    {trace.antibody.signedBy && ` • Approved by ${formatSignerHandle(trace.antibody.signedBy, false)}`} •
+                    Status:{" "}
+                    <span className={antibodyRevoked ? "text-amber-300" : "text-emerald-300"}>
+                      {antibodyRevoked ? "Revoked" : trace.antibody.promotedAt ? "Active" : "Awaiting Sign-Off"}
+                    </span>
+                  </>
+                )}
               </span>
             )}
           </div>
