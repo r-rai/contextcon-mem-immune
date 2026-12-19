@@ -691,3 +691,55 @@ def test_meko_write_budget_degrades_to_fallback(monkeypatch: pytest.MonkeyPatch)
     client = asyncio.run(_run())
     assert client.fallback_used is True and "budget" in (client.last_error or "")
     assert "memory_add" not in calls
+
+
+def test_list_decisions_live_vs_replay_and_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import main as app_main
+
+    client = TestClient(app)
+
+    # 1. Replay mode -> always Recorded Run
+    app_main._MEKO_LIVE_CACHE.update({"checked_at": 0.0, "mode": "", "live": False})
+    monkeypatch.setenv("MEKO_MODE", "replay")
+    r_replay = client.get("/api/decisions")
+    assert r_replay.status_code == 200
+    assert r_replay.json()["fallbackUsed"] is True
+    assert r_replay.json()["runLabel"] == "Recorded Run"
+
+    # 2. Cloud mode with reachable stub -> Live
+    def _cloud_ok_transport() -> httpx.MockTransport:
+        async def _handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content.decode("utf-8"))
+            method = body.get("method")
+            if method == "tools/list":
+                tools = [{"name": "datapack_list", "inputSchema": {"type": "object", "properties": {}}}]
+                return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"tools": tools}})
+            if method == "tools/call" and body["params"]["name"] == "datapack_list":
+                return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"structuredContent": {"items": []}}})
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": body.get("id"), "result": {}})
+
+        return httpx.MockTransport(_handler)
+
+    orig_cls = app_main.MekoClient
+    app_main._MEKO_LIVE_CACHE.update({"checked_at": 0.0, "mode": "", "live": False})
+    monkeypatch.setenv("MEKO_MODE", "cloud")
+    monkeypatch.setenv("MEKO_API_KEY", "mko-test-dummy-token")
+    monkeypatch.setattr(app_main, "MekoClient", lambda *a, **kw: orig_cls(*a, transport=_cloud_ok_transport(), **kw))
+    r_live = client.get("/api/decisions")
+    assert r_live.status_code == 200
+    assert r_live.json()["fallbackUsed"] is False
+    assert r_live.json()["runLabel"] == "Live"
+
+    # 3. Cloud mode with unreachable stub -> Recorded Run
+    def _cloud_down_transport() -> httpx.MockTransport:
+        async def _handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(503)
+
+        return httpx.MockTransport(_handler)
+
+    app_main._MEKO_LIVE_CACHE.update({"checked_at": 0.0, "mode": "", "live": False})
+    monkeypatch.setattr(app_main, "MekoClient", lambda *a, **kw: orig_cls(*a, transport=_cloud_down_transport(), **kw))
+    r_down = client.get("/api/decisions")
+    assert r_down.status_code == 200
+    assert r_down.json()["fallbackUsed"] is True
+    assert r_down.json()["runLabel"] == "Recorded Run"

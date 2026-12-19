@@ -396,6 +396,31 @@ async def reset_demo(
     return await health()
 
 
+_MEKO_LIVE_CACHE: dict[str, Any] = {"checked_at": 0.0, "mode": "", "live": False}
+_MEKO_LIVE_TTL_S = 30.0
+
+
+async def _is_meko_live() -> bool:
+    """Cached 30s probe for GET /api/decisions so cloud mode reports Live only when reachable."""
+    mode = _get_meko_mode()
+    if mode == "replay":
+        return False
+    now = time.monotonic()
+    if _MEKO_LIVE_CACHE["mode"] == mode and (now - float(_MEKO_LIVE_CACHE["checked_at"])) < _MEKO_LIVE_TTL_S:
+        return bool(_MEKO_LIVE_CACHE["live"])
+    meko = MekoClient(timeout_ms=min(int(os.getenv("EXTERNAL_TIMEOUT_MS", "10000")), 2500))
+    if not meko.api_key and mode == "cloud":
+        _MEKO_LIVE_CACHE.update({"checked_at": now, "mode": mode, "live": False})
+        return False
+    try:
+        await meko.datapack_list(limit=10)
+        live = not meko.fallback_used
+    except Exception:
+        live = False
+    _MEKO_LIVE_CACHE.update({"checked_at": now, "mode": mode, "live": live})
+    return live
+
+
 @app.get("/api/decisions", response_model=DecisionsResponse, response_model_by_alias=True)
 async def list_decisions(
     x_demo_session: str | None = Header(default=None, alias="X-Demo-Session"),
@@ -404,12 +429,13 @@ async def list_decisions(
     t0 = time.perf_counter()
     session = session_manager.get(x_demo_session)
     session.store.ensure_loaded()
+    meko_live = await _is_meko_live()
     latency_ms = int(round((time.perf_counter() - t0) * 1000))
     return DecisionsResponse(
         decisions=session.store.decisions,
         latency_ms=latency_ms,
-        fallback_used=True,
-        run_label="Recorded Run",
+        fallback_used=not meko_live,
+        run_label="Live" if meko_live else "Recorded Run",
     )
 
 
@@ -664,11 +690,16 @@ async def mint_decision_antibody(
             "security_reviewer",
             {"status": "active", "sourceClass": "verified_sql", "antibodyId": ab_dict["id"], "signature": ab_dict["signature"]},
         )
+        add_live = not meko.fallback_used
         await meko.memory_promote(mem_id, "dp-eu-vendor-intake", agent_id="security_reviewer")
+        write_ok = add_live and not meko.fallback_used
+        if write_ok:
+            _MEKO_ANTIBODY_WRITES[ab_dict["id"]] = (str(mem_id), True)
         session.proxy_state.antibodies[ab_dict["id"]] = {
             **ab_dict,
             "datapack": "dp-eu-vendor-intake",
             "mekoMemoryId": str(mem_id),
+            "mekoWriteOk": write_ok,
         }
         recall_src = await _refresh_variant_decisions(session, meko)
         ab_dict["recallSource"] = recall_src

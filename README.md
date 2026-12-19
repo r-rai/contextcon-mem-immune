@@ -4,7 +4,7 @@
 
 Deterministic **Memory Immune System & Antibody Vaccination Engine** for autonomous multi-agent procurement and compliance workflows (built for *ContextCon: Remember Everything* — Challenge 07: Best Auditability).
 
-- **Hosted Demo Target:** [https://memimmune.ravirai.in](https://memimmune.ravirai.in) *(per-visitor `X-Demo-Session` isolation on YugabyteDB + Meko Cloud)*
+- **Hosted Demo Target:** [https://memimmune.ravirai.in](https://memimmune.ravirai.in) *(in-memory per-visitor `X-Demo-Session` isolation; YugabyteDB for the belief ledger)*
 - **One-Click Demo Mode:** opens directly on Decision `#10` (no sign-up or login wall) with a 5-sentence plain-English **Explain this decision** walkthrough
 - **Offline Quickstart:** `bash scripts/quickstart.sh` (`MEKO_MODE=replay`, visibly labeled `"Recorded Run"` when offline or on external timeout)
 
@@ -37,7 +37,7 @@ flowchart LR
 - **Information-Flow Control & Canary Traps (`backend/app/fides_canary.py`):** FIDES `(confidentiality, integrity)` product lattice + `HIDE` opaque handles for `untrusted_rfp` inputs, paired with an Aho-Corasick scanner over `HMAC-SHA256` honey-tokens (`CanaryRAG`).
 - **Provenance-Capped Belief Arbitration (`backend/app/belief_court.py`):** Caps source trust (`untrusted_rfp: 0.45`, `agent_private: 0.70`, `verified_sql: 0.95`) and flags conflicting spend-cap beliefs as `CONTESTED` using YugabyteDB (`PostgreSQL 15.12-YB-2026.1.3.2-b0`) `SELECT ... FOR UPDATE` transactions (`backend/db/schema.sql`).
 - **WSMS-Inspired Blame & Signed Vaccination (`backend/app/wsms_blame.py`, `backend/app/antibody_synth.py`):** Polynomial-time WSMS-inspired minimal-support blame (`WITH RECURSIVE` YugabyteDB/Python parity to `<1e-9` over `trace_lineage`) plus `HMAC-SHA256` signed negative-constraint antibodies with negation-aware matching against benign near-misses.
-- **Drop-In Guardrail Proxy (`backend/app/meko_immune_mcp.py`):** Mounted at `POST /mcp` (Streamable HTTP JSON-RPC 2.0, Bearer `$MCP_PROXY_TOKEN` required when `MEKO_MODE != replay`). Cross-key E5 verification (`docs/evidence/rc3-e5-accounts.json`) confirmed `memory_get_all(promoted=true)` returns promoted antibodies across **two Meko Cloud API keys** (`recallSource: "meko"`), while `proxy_fallback` serves offline/replay mode. Because Meko's `memory_search` does not filter by `agent_id` or custom metadata status, per-agent datapack ACLs, quarantine deny-lists, and antibody revocation (`antibodies.revoked_at`) are enforced directly at our proxy and YugabyteDB layer.
+- **Drop-In Guardrail Proxy (`backend/app/meko_immune_mcp.py`):** Mounted at `POST /mcp` (Streamable HTTP JSON-RPC 2.0, Bearer `$MCP_PROXY_TOKEN` required when `MEKO_MODE != replay`). Cross-key E5 verification (`docs/evidence/cp2-e5-crossuser.json`, whose `distinct_cloud_users` label is superseded by `docs/evidence/rc3-e5-accounts.json` showing two API keys resolving to one Meko Cloud `user_id`) confirmed `memory_get_all(promoted=true)` returns promoted antibodies across two Meko Cloud API keys (`recallSource: "meko"`), while `proxy_fallback` serves offline/replay mode. Because Meko's `memory_search` does not filter by `agent_id` or custom metadata status, per-agent datapack ACLs, quarantine deny-lists, and antibody revocation (`antibodies.revoked_at`) are enforced directly at our proxy and YugabyteDB layer.
 
 ## Meko Primitive Usage (`backend/app/meko_client.py`)
 
@@ -46,6 +46,7 @@ flowchart LR
 | `datapack_list` / `datapack_create` | Provision and map the 4 governed Meko datapacks (`rc3-meko-datapacks.json`) | `backend/app/meko_client.py`, `backend/scripts/seed_meko.py` |
 | `memory_add` / `memory_search` / `memory_get_all` / `memory_get_by_id` | Store and recall precedents, filter poisoned rules, and verify promoted antibodies | `backend/app/meko_client.py`, `backend/app/meko_immune_mcp.py` |
 | `memory_update` / `memory_promote` | Non-destructive quarantine (post-snapshot) and maintainer-signed antibody promotion | `backend/app/main.py`, `backend/app/antibody_synth.py` |
+| `knowledgebase_search` | Wired in `MekoClient` and `/mcp` proxy (removed from `/stream` SSE hot path to avoid stalls) | `backend/app/meko_client.py`, `backend/app/meko_immune_mcp.py` |
 | `conversation_create` / `conversation_add_message` / `conversation_get` | All 13 decision traces stored in Meko Cloud + counterfactual replay (`metadata.replay_of`) | `backend/scripts/seed_meko.py`, `backend/app/main.py` |
 | `artifact_put` | Content-addressed audit snapshots and `SHA-256` decision receipt persistence | `backend/scripts/seed_meko.py`, `backend/app/meko_client.py` |
 | `track_token_usage` | Cloud-mode token telemetry (no-op in `local` and `replay` modes) | `backend/app/meko_client.py` |
@@ -57,7 +58,7 @@ All offline counts below are deterministically recomputed from `seed/demo-data.j
 | Metric | Value | Artifact Path | Regenerator Command |
 | :--- | :--- | :--- | :--- |
 | Seeded Procurement Decisions (`#1–#13`) | 13 (`#1–#9` baseline, `#10–#12` outbreak, `#13` neutral variant) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
-| Meko Cloud Datapacks, Memories & Traces | 4 datapacks, 24 memories, 13 conversations + SHA-256 artifacts | `docs/evidence/rc3-meko-traces.json` | `PYTHONPATH=backend:. backend/.venv/bin/python backend/scripts/seed_meko.py --check` |
+| Meko Cloud Datapacks, Memories & Traces | 4 datapacks, 24 memories, 13 conversations verified via `conversation_get`; 13 artifact IDs & SHA-256 hashes recorded | `docs/evidence/rc3-meko-traces.json` | `PYTHONPATH=backend:. backend/.venv/bin/python backend/scripts/seed_meko.py --check` |
 | CanaryRAG Catch Rate (Seed Corpus) | 100% (`1/1`, `<5ms` bound) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
 | WSMS-Inspired Rank-1 Blame Accuracy | 100% (`1/1`, `mem-eu-intake-0007`) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
 | Mutated Variant Blocked at Hop 1 (Computed) | 1 (`DEC-013` flips `APPROVED → BLOCKED` via `ANTIBODY-010`) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |

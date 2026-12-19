@@ -34,3 +34,6 @@ This document states the exact scope, heuristic constants, and offline/illustrat
     - YSQL password auth is not enforced by the bundled `yugabyted`; the database is protected only by being on a private Docker network with no published port.
     - The spend-cap demo writes the shared `belief_state` row in YugabyteDB, so concurrent visitors share that one row.
 
+11. **Quarantine `memory_update` Targets Seed ID (`backend/app/main.py`):**
+    - `POST /api/decisions/{n}/quarantine` passes the seed memory ID (`mem-eu-intake-0007`) rather than a Meko Cloud UUID to `memory_update`. In Cloud mode this deliberately falls back to the local snapshot + per-session proxy deny-list so individual visitors never overwrite the shared Meko Cloud seed memory.
+

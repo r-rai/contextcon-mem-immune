@@ -13,6 +13,7 @@ Log Claude Pro `/usage` (5h session % and weekly %) and Antigravity quota notes 
 | rc-1 review | 2026-12-11T02:41Z | 8% | 6% | `opus` (main + `reviewer` subagent) | rc-1 review + CP2 work order `cp2-immune-loop.md` |
 | CP2 (`rc-2`) | 2026-12-11T05:10Z | — (Antigravity turn) | — (Antigravity turn) | Gemini 4 Neon (coordinator) + 3x Hydrogen (`/swarm`) + Flash (`browser`) | Merged `rc-1b` (`670e823`), executed Step 0–4 CP2 build (`verify.sh` + live YB parity + E2E screenshots) |
 | rc-3 | 2026-12-11T06:18Z | — (Antigravity turn) | — (Antigravity turn) | Gemini 4 Neon (High) | Executed `rc3-meko-core.md` Steps 1a, 1–6, 7 (local Compose), 8; `$0.00` LLM spend |
+| rc-3 review | 2026-12-16T15:00Z | 6% | 15% | `opus` (main session, reviewer checklist inline) | rc-3 review; table folded into `docs/plans/rc3-meko-core.md` §7 |
 
 ## Product LLM Spend Ledger
 
