@@ -1,4 +1,4 @@
-# Technical Disclosures (`rc-3`)
+# Technical Disclosures (`rc-3 / rc-4`)
 
 This document states the exact scope, heuristic constants, and offline/illustrative approximations in MEM-IMMUNE so judges and auditors can inspect every mechanism without ambiguity.
 
