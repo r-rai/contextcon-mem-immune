@@ -1,6 +1,7 @@
 services:
   yb:
-    image: yugabytedb/yugabyte:latest
+    # Pinned to the digest of the image the rc-3 parity tests ran against (2026.1.3.2).
+    image: yugabytedb/yugabyte@sha256:cd4baeb187e5578afc2fc61b8357042e0f541401bb88c189ea3bb0e89720e2b4
     container_name: mem-immune-yb
     command: ["bin/yugabyted", "start", "--background=false"]
     mem_limit: 2.5g

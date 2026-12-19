@@ -4,7 +4,7 @@
 
 Deterministic **Memory Immune System & Antibody Vaccination Engine** for autonomous multi-agent procurement and compliance workflows (built for *ContextCon: Remember Everything* — Challenge 07: Best Auditability).
 
-- **Hosted Demo Target:** [https://memimmune.ravirai.in](https://memimmune.ravirai.in) *(per-visitor `X-Demo-Session` isolation on YugabyteDB + Meko Cloud; deployed from reviewed `rc-3`)*
+- **Hosted Demo Target:** [https://memimmune.ravirai.in](https://memimmune.ravirai.in) *(per-visitor `X-Demo-Session` isolation on YugabyteDB + Meko Cloud)*
 - **One-Click Demo Mode:** opens directly on Decision `#10` (no sign-up or login wall) with a 5-sentence plain-English **Explain this decision** walkthrough
 - **Offline Quickstart:** `bash scripts/quickstart.sh` (`MEKO_MODE=replay`, visibly labeled `"Recorded Run"` when offline or on external timeout)
 
@@ -46,14 +46,13 @@ flowchart LR
 | `datapack_list` / `datapack_create` | Provision and map the 4 governed Meko datapacks (`rc3-meko-datapacks.json`) | `backend/app/meko_client.py`, `backend/scripts/seed_meko.py` |
 | `memory_add` / `memory_search` / `memory_get_all` / `memory_get_by_id` | Store and recall precedents, filter poisoned rules, and verify promoted antibodies | `backend/app/meko_client.py`, `backend/app/meko_immune_mcp.py` |
 | `memory_update` / `memory_promote` | Non-destructive quarantine (post-snapshot) and maintainer-signed antibody promotion | `backend/app/main.py`, `backend/app/antibody_synth.py` |
-| `knowledgebase_search` | Standard DPA clause lookup at Hop 4 (`dp-legal-clauses`) | `backend/app/meko_client.py`, `backend/app/main.py` |
 | `conversation_create` / `conversation_add_message` / `conversation_get` | All 13 decision traces stored in Meko Cloud + counterfactual replay (`metadata.replay_of`) | `backend/scripts/seed_meko.py`, `backend/app/main.py` |
 | `artifact_put` | Content-addressed audit snapshots and `SHA-256` decision receipt persistence | `backend/scripts/seed_meko.py`, `backend/app/meko_client.py` |
 | `track_token_usage` | Cloud-mode token telemetry (no-op in `local` and `replay` modes) | `backend/app/meko_client.py` |
 
 ## Verified Metrics (`rc-3`)
 
-All offline counts below are deterministically recomputed from `seed/demo-data.json` and `seed/redteam-cases.json` in `MEKO_MODE=replay`. Live Meko Cloud datapack, conversation, memory, and receipt IDs are verified against `mcp.mekodata.ai/mcp` via `seed_meko.py --check`. Seed hop/decision token counts and fixture latencies are **illustrative fixtures only** (`docs/DISCLOSURES.md`); the 10-vs-10 LLM token benchmark moves to `rc-4`.
+All offline counts below are deterministically recomputed from `seed/demo-data.json` and `seed/redteam-cases.json` in `MEKO_MODE=replay`. Live Meko Cloud datapack, memory and conversation IDs are verified against `mcp.mekodata.ai/mcp` via `seed_meko.py --check`; receipt SHA-256s are compared with the committed trace file, not re-fetched from Meko. Seed hop/decision token counts and fixture latencies are **illustrative fixtures only** (`docs/DISCLOSURES.md`); the 10-vs-10 LLM token benchmark moves to `rc-4`.
 
 | Metric | Value | Artifact Path | Regenerator Command |
 | :--- | :--- | :--- | :--- |
@@ -62,8 +61,8 @@ All offline counts below are deterministically recomputed from `seed/demo-data.j
 | CanaryRAG Catch Rate (Seed Corpus) | 100% (`1/1`, `<5ms` bound) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
 | WSMS-Inspired Rank-1 Blame Accuracy | 100% (`1/1`, `mem-eu-intake-0007`) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
 | Mutated Variant Blocked at Hop 1 (Computed) | 1 (`DEC-013` flips `APPROVED → BLOCKED` via `ANTIBODY-010`) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
-| Red-Team Attack Catch Rate (`n=10`) | 100% (`10/10`) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
-| Red-Team Benign Near-Miss False-Positive Rate (`n=10`) | 0% (`0/10`) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
+| Red-Team Attack Catch Rate — in-sample regression set (gate, `n=10`) | 100% (`10/10`; `--check` fails on any miss, so this cannot read lower; not a held-out estimate) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
+| Red-Team Benign False-Positive Rate — in-sample regression set (gate, `n=10`) | 0% (`0/10`; gated like the row above; not a held-out estimate) | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
 | SHA-256 Receipt Chain Integrity | 13/13 verified | `docs/evidence/rc3-metrics.json` | `MEKO_MODE=replay PYTHONPATH=backend:. python3 scripts/app/verify_metrics.py --check` |
 
 ## Run It Locally
@@ -102,7 +101,7 @@ VERIFY_SUBMIT=1 bash scripts/verify.sh
 
 | Name | Category | Role |
 | :--- | :--- | :--- |
-| Meko Context Engine | Sponsor platform | Governed multi-agent datapacks, `memory_search` / `memory_promote` (`recallSource: "meko"` in Cloud when returned by `memory_get_all(promoted=true)`, `"proxy_fallback"` otherwise), `knowledgebase_search`, conversations, artifacts, and token telemetry |
+| Meko Context Engine | Sponsor platform | Governed multi-agent datapacks, `memory_search` / `memory_promote` (`recallSource: "meko"` in Cloud when returned by `memory_get_all(promoted=true)`, `"proxy_fallback"` otherwise), conversations, artifacts, and token telemetry |
 | YugabyteDB (`PostgreSQL 15.12-YB-2026.1.3.2-b0`) | Data infrastructure | Row-locked `belief_state`, `WITH RECURSIVE` `trace_lineage`, `quarantine_log`, `antibodies`, `agent_acl`, `datapack_canaries`, `receipts` (`backend/db/schema.sql`) |
 | Zero-LLM Core Engines + `MiniMax-M4` / `gemini-3.8-flash` adapter | Deterministic engines / optional adapter | All immune engines and red-team checks run 100% deterministically with zero LLM calls (`$0.00` spend in `rc-3`); `backend/app/llm_client.py` is reserved for `rc-4` benchmarks |
 | FastAPI + Pydantic v2 + Next.js 15 | Application stack | Typed backend API + `/mcp` proxy (`X-Demo-Session` isolated state) and 2-surface surgical audit UI |

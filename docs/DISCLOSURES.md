@@ -19,3 +19,18 @@ This document states the exact scope, heuristic constants, and offline/illustrat
 
 6. **Cross-Agent Governance Layer (`backend/app/meko_immune_mcp.py`):**
    - Because Meko Cloud's `memory_search` does not filter by `agent_id` or custom metadata status and promoted memories cannot be updated or demoted (`E3`–`E6`, `E9`), per-agent datapack ACLs, quarantine deny-lists, and antibody revocation (`antibodies.revoked_at`) are enforced in our `/mcp` proxy and YugabyteDB layer. Cross-key E5 verification (`docs/evidence/rc3-e5-accounts.json`) used two distinct API keys (`MEKO_API_KEY`, `MEKO_API_KEY_AGENT_B`) resolving to the same Meko Cloud `user_id`.
+
+7. **Red-team rates are an in-sample regression gate (`seed/redteam-cases.json`, `scripts/app/verify_metrics.py`):**
+   - The 10 attacks and 10 benign cases were written in the same commit as the matcher, and `--write`/`--check` exit non-zero on any miss, so the published 100% catch / 0% false-positive figures can only read that way. They show the matcher still handles these cases, not how it does on unseen text. The rc-3 review tried held-out paraphrases and found both missed attacks and blocked benign lines; no held-out rate is measured yet.
+
+8. **Matchers are keyword/regex based:** the Hop-1 antibody matcher (`backend/app/antibody_synth.py`) is a regex, and the FIDES stage of `/api/redteam` is a keyword list.
+
+9. **Meko Cloud traces are uploads of synthetic fixtures:** `backend/scripts/seed_meko.py --write` writes the 13 hand-authored seed decisions, memories and receipts into Meko Cloud; no live agent produced them.
+
+10. **Hosted demo limits (`memimmune.ravirai.in`):**
+    - Meko writes from public visitors are capped per hour (`MEKO_WRITE_BUDGET_PER_HOUR`, default 120); past the cap, calls degrade to the labeled fallback. The antibody memory is written to Meko once per process, not once per visitor.
+    - Hop-1 `recallSource` is `"meko"` only when `memory_get_all(promoted=true)` returns the exact memory id this deployment wrote and promoted successfully; stale or text-matching copies never count.
+    - Demo sessions live in process memory (one uvicorn worker, 200 sessions, 1h idle TTL); a flood of new session ids can evict real visitors' sessions.
+    - YSQL password auth is not enforced by the bundled `yugabyted`; the database is protected only by being on a private Docker network with no published port.
+    - The spend-cap demo writes the shared `belief_state` row in YugabyteDB, so concurrent visitors share that one row.
+
