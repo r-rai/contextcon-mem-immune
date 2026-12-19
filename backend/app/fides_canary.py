@@ -74,7 +74,15 @@ class _AhoCorasick:
 
 
 def _resolve_canary_key() -> tuple[bytes, bool]:
+    raw_mode = os.getenv("MEKO_MODE", "local").strip().lower()
+    mode = raw_mode if raw_mode in {"cloud", "local", "replay"} else "replay"
     raw = os.getenv("CANARY_HMAC_KEY", "").strip()
+    if mode != "replay":
+        if not raw or raw == _DEMO_CANARY_KEY:
+            raise RuntimeError(
+                f"CANARY_HMAC_KEY must be set to a non-demo secret when MEKO_MODE={mode}"
+            )
+        return (raw.encode("utf-8"), False)
     return (raw.encode("utf-8"), False) if raw else (_DEMO_CANARY_KEY.encode("utf-8"), True)
 
 
