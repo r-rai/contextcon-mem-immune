@@ -297,7 +297,8 @@ async def mcp_endpoint(request: Request) -> Any:
         else:
             return _rpc_invalid_params(req_id, "Invalid tool 'arguments' object")
 
-        client = MekoClient()
+        getter = getattr(request.app.state, "get_meko_client", None)
+        client = getter() if callable(getter) else MekoClient()
         state = session_manager.get(request.headers.get("X-Demo-Session")).proxy_state
 
         try:

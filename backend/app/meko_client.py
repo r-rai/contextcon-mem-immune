@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -18,6 +19,29 @@ from app.schemas import DecisionTrace, RunLabel, SeedData
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SEED_PATH = ROOT / "seed" / "demo-data.json"
+
+_DATAPACK_MAP_CACHE: dict[tuple[str, int, int], dict[str, str]] = {}
+
+
+class _MekoSessionExpiredError(RuntimeError):
+    """Raised when the remote MCP server rejects a stale or expired session."""
+
+
+def _is_session_error(exc: Exception) -> bool:
+    if isinstance(exc, _MekoSessionExpiredError):
+        return True
+    if not isinstance(exc, RuntimeError):
+        return False
+    msg = str(exc).lower()
+    if "http 401" in msg or "http 404" in msg:
+        return True
+    if "mcp-session-id" in msg:
+        return True
+    if "session" in msg and any(
+        tok in msg for tok in ("expired", "invalid", "not found", "missing", "closed", "unknown", "terminated", "unauthorized")
+    ):
+        return True
+    return False
 
 
 def _extract_mcp_json(resp: httpx.Response) -> dict[str, Any]:
@@ -150,8 +174,16 @@ class MekoClient:
         self.api_key = os.getenv("MEKO_API_KEY", "").strip()
         self.local_token = self._resolve_local_token()
 
-        self.fallback_used: bool = self.configured_mode == "replay"
-        self.last_error: str | None = None
+        self._fallback_used_var: ContextVar[bool] = ContextVar(
+            f"meko_fallback_used_{id(self)}",
+            default=(self.configured_mode == "replay"),
+        )
+        self._last_error_var: ContextVar[str | None] = ContextVar(
+            f"meko_last_error_{id(self)}",
+            default=None,
+        )
+        self._http_client: httpx.AsyncClient | None = None
+        self._init_lock = asyncio.Lock()
         self._session_id: str | None = None
         self._req_id = 0
         self._initialized = False
@@ -166,6 +198,32 @@ class MekoClient:
         self._replay_conversations: dict[str, list[dict[str, Any]]] = {}
         self._replay_artifacts: dict[str, dict[str, Any]] = {}
 
+    @property
+    def fallback_used(self) -> bool:
+        return self._fallback_used_var.get()
+
+    @fallback_used.setter
+    def fallback_used(self, value: bool) -> None:
+        self._fallback_used_var.set(bool(value))
+
+    @property
+    def last_error(self) -> str | None:
+        return self._last_error_var.get()
+
+    @last_error.setter
+    def last_error(self, value: str | None) -> None:
+        self._last_error_var.set(value)
+
+    def _get_http_client(self) -> httpx.AsyncClient:
+        if self._http_client is None or self._http_client.is_closed:
+            self._http_client = httpx.AsyncClient(transport=self._transport)
+        return self._http_client
+
+    async def aclose(self) -> None:
+        if self._http_client is not None and not self._http_client.is_closed:
+            await self._http_client.aclose()
+        self._http_client = None
+
     @staticmethod
     def _load_datapack_map() -> dict[str, str]:
         raw_path = os.getenv("MEKO_DATAPACK_MAP_FILE", "docs/evidence/rc3-meko-datapacks.json").strip()
@@ -174,10 +232,19 @@ class MekoClient:
         path = Path(raw_path)
         if not path.is_absolute():
             path = ROOT / path
-        if not path.is_file():
-            return {}
         try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
+            resolved = path.resolve()
+            st = resolved.stat()
+        except OSError:
+            return {}
+        if not resolved.is_file():
+            return {}
+        cache_key = (str(resolved), st.st_mtime_ns, st.st_size)
+        cached = _DATAPACK_MAP_CACHE.get(cache_key)
+        if cached is not None:
+            return dict(cached)
+        try:
+            payload = json.loads(resolved.read_text(encoding="utf-8"))
         except Exception:
             return {}
         if isinstance(payload, dict) and isinstance(payload.get("datapacks"), dict):
@@ -192,7 +259,8 @@ class MekoClient:
                 out[k] = v.strip()
             elif isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("id"), str):
                 out[k] = v["id"].strip()
-        return out
+        _DATAPACK_MAP_CACHE[cache_key] = out
+        return dict(out)
 
     @staticmethod
     def _resolve_local_token() -> str:
@@ -294,81 +362,118 @@ class MekoClient:
             self._session_id = sid
         if notify:
             return {"status": resp.status_code}
+        if resp.status_code in (401, 404):
+            raise _MekoSessionExpiredError(f"HTTP {resp.status_code} on {method}")
         if resp.status_code >= 400:
             raise RuntimeError(f"HTTP {resp.status_code} on {method}")
         return _extract_mcp_json(resp)
 
+    async def _reset_session(self, failed_session_id: str | None) -> None:
+        async with self._init_lock:
+            if (
+                failed_session_id is not None
+                and self._session_id != failed_session_id
+                and self._initialized
+            ):
+                return
+            self._initialized = False
+            self._session_id = None
+            self._default_conversation_id = None
+            self._tool_schemas = {}
+            self._tool_required = {}
+
     async def _ensure_initialized(self, client: httpx.AsyncClient, mode: str) -> None:
         if self._initialized:
             return
-        await self._rpc(
-            client,
-            mode,
-            "initialize",
-            {
-                "protocolVersion": "2025-03-26",
-                "capabilities": {},
-                "clientInfo": {"name": "mem-immune-backend", "version": "0.1.0"},
-            },
-        )
-        await self._rpc(client, mode, "notifications/initialized", notify=True)
-        tools_rpc = await self._rpc(client, mode, "tools/list", {})
-        tools = (tools_rpc.get("result") or {}).get("tools") or []
-        for tool in tools:
-            if not isinstance(tool, dict) or "name" not in tool:
-                continue
-            name = str(tool["name"])
-            schema = tool.get("inputSchema") or {}
-            props = schema.get("properties") if isinstance(schema, dict) else {}
-            req = schema.get("required") if isinstance(schema, dict) else []
-            if isinstance(props, dict):
-                self._tool_schemas[name] = props
-            if isinstance(req, list):
-                self._tool_required[name] = {str(r) for r in req}
-        self._initialized = True
+        async with self._init_lock:
+            if self._initialized:
+                return
+            await self._rpc(
+                client,
+                mode,
+                "initialize",
+                {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "mem-immune-backend", "version": "0.1.0"},
+                },
+            )
+            await self._rpc(client, mode, "notifications/initialized", notify=True)
+            tools_rpc = await self._rpc(client, mode, "tools/list", {})
+            tools = (tools_rpc.get("result") or {}).get("tools") or []
+            schemas: dict[str, dict[str, Any]] = {}
+            required: dict[str, set[str]] = {}
+            for tool in tools:
+                if not isinstance(tool, dict) or "name" not in tool:
+                    continue
+                name = str(tool["name"])
+                schema = tool.get("inputSchema") or {}
+                props = schema.get("properties") if isinstance(schema, dict) else {}
+                req = schema.get("required") if isinstance(schema, dict) else []
+                if isinstance(props, dict):
+                    schemas[name] = props
+                if isinstance(req, list):
+                    required[name] = {str(r) for r in req}
+            self._tool_schemas = schemas
+            self._tool_required = required
+            self._initialized = True
 
     async def _ensure_conversation_id(self, client: httpx.AsyncClient, mode: str) -> str | None:
         if self._default_conversation_id:
             return self._default_conversation_id
-        rpc = await self._rpc(
-            client,
-            mode,
-            "tools/call",
-            {
-                "name": "conversation_create",
-                "arguments": {"title": "MEM-IMMUNE Runtime Context"},
-            },
-        )
-        res = _unwrap_tool_result(rpc)
-        if isinstance(res, dict) and res.get("id"):
-            self._default_conversation_id = str(res["id"])
-        elif isinstance(res, str) and res:
-            self._default_conversation_id = res
-        return self._default_conversation_id
+        async with self._init_lock:
+            if self._default_conversation_id:
+                return self._default_conversation_id
+            rpc = await self._rpc(
+                client,
+                mode,
+                "tools/call",
+                {
+                    "name": "conversation_create",
+                    "arguments": {"title": "MEM-IMMUNE Runtime Context"},
+                },
+            )
+            res = _unwrap_tool_result(rpc)
+            if isinstance(res, dict) and res.get("id"):
+                self._default_conversation_id = str(res["id"])
+            elif isinstance(res, str) and res:
+                self._default_conversation_id = res
+            return self._default_conversation_id
 
     async def _call_remote(self, tool_name: str, arguments: dict[str, Any], mode: str) -> Any:
         # Never forward `scope` (retired in Meko v2.1.0+).
-        clean_args = {k: v for k, v in arguments.items() if k != "scope" and v is not None}
+        base_clean_args = {k: v for k, v in arguments.items() if k != "scope" and v is not None}
 
         async def _execute() -> Any:
-            async with httpx.AsyncClient(transport=self._transport) as client:
-                await self._ensure_initialized(client, mode)
-                props = self._tool_schemas.get(tool_name) or {}
-                req = self._tool_required.get(tool_name) or set()
-                if (
-                    tool_name != "conversation_create"
-                    and "conversation_id" not in clean_args
-                    and ("conversation_id" in req or (mode == "cloud" and "conversation_id" in props))
-                ):
-                    cid = await self._ensure_conversation_id(client, mode)
-                    if cid:
-                        clean_args["conversation_id"] = cid
-                filtered = {k: v for k, v in clean_args.items() if k in props} if props else dict(clean_args)
-                if "metadata" in filtered and isinstance(filtered["metadata"], dict):
-                    if mode == "cloud" or not _schema_accepts_object(props.get("metadata")):
-                        filtered["metadata"] = json.dumps(filtered["metadata"])
-                rpc = await self._rpc(client, mode, "tools/call", {"name": tool_name, "arguments": filtered})
-                return _unwrap_tool_result(rpc)
+            client = self._get_http_client()
+            for attempt in range(2):
+                used_session_id = self._session_id
+                try:
+                    await self._ensure_initialized(client, mode)
+                    used_session_id = self._session_id
+                    call_args = dict(base_clean_args)
+                    props = self._tool_schemas.get(tool_name) or {}
+                    req = self._tool_required.get(tool_name) or set()
+                    if (
+                        tool_name != "conversation_create"
+                        and "conversation_id" not in call_args
+                        and ("conversation_id" in req or (mode == "cloud" and "conversation_id" in props))
+                    ):
+                        cid = await self._ensure_conversation_id(client, mode)
+                        if cid:
+                            call_args["conversation_id"] = cid
+                    filtered = {k: v for k, v in call_args.items() if k in props} if props else dict(call_args)
+                    if "metadata" in filtered and isinstance(filtered["metadata"], dict):
+                        if mode == "cloud" or not _schema_accepts_object(props.get("metadata")):
+                            filtered["metadata"] = json.dumps(filtered["metadata"])
+                    rpc = await self._rpc(client, mode, "tools/call", {"name": tool_name, "arguments": filtered})
+                    return _unwrap_tool_result(rpc)
+                except Exception as exc:
+                    if attempt == 0 and _is_session_error(exc):
+                        await self._reset_session(used_session_id)
+                        continue
+                    raise
+            raise RuntimeError(f"Unreachable retry loop exit for {tool_name}")
 
         return await asyncio.wait_for(_execute(), timeout=self.timeout_s)
 
