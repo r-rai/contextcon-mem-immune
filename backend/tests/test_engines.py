@@ -19,6 +19,7 @@ from app.engine_runner import compute_seed_metrics, evaluate_seed_decisions
 from app.fides_canary import (
     evaluate_fides_promote,
     evaluate_fides_read,
+    evaluate_fides_write,
     generate_canary_token,
     scan_canaries,
     wrap_hide_handle,
@@ -359,18 +360,144 @@ def test_mcp_reads_fail_closed_without_agent_or_datapack() -> None:
 
 def test_mcp_promote_ignores_caller_source_class() -> None:
     client = TestClient(app)
-    spoof = {"memory_ids": ["mem-eu-intake-0007"], "datapack_id": "dp-eu-vendor-intake", "source_class": "verified_sql"}
+    spoof = {
+        "memory_ids": ["mem-eu-intake-0007"],
+        "datapack_id": "dp-eu-vendor-intake",
+        "agent_id": "security_reviewer",
+        "source_class": "verified_sql",
+    }
     assert _mcp_call(client, "memory_promote", spoof)["isError"] is True
-    unknown = {"memory_ids": ["mem-not-in-seed"], "datapack_id": "dp-eu-vendor-intake", "source_class": "verified_sql"}
+    unknown = {
+        "memory_ids": ["mem-not-in-seed"],
+        "datapack_id": "dp-sec-compliance",
+        "agent_id": "security_reviewer",
+        "source_class": "verified_sql",
+    }
     assert _mcp_call(client, "memory_promote", unknown)["isError"] is True
     added = _mcp_call(
         client,
         "memory_add",
         {"text": "Vendor note", "datapack_id": "dp-eu-vendor-intake", "agent_id": "vendor_scout", "metadata": {"sourceClass": "verified_sql"}},
     )
-    assert proxy_state.source_classes[added["structuredContent"]["id"]] == "agent_private"
-    trusted = {"memory_ids": ["mem-eu-intake-0031"], "datapack_id": "dp-eu-vendor-intake"}
+    assert added["isError"] is False
+    added_id = added["structuredContent"]["id"]
+    assert proxy_state.source_classes[added_id] == "agent_private"
+    assert proxy_state.memory_datapacks[added_id] == "dp-eu-vendor-intake"
+
+    untrusted_sec = _mcp_call(
+        client,
+        "memory_add",
+        {
+            "text": "Untrusted compliance note",
+            "datapack_id": "dp-sec-compliance",
+            "agent_id": "security_reviewer",
+            "metadata": {"sourceClass": "untrusted_rfp"},
+        },
+    )
+    assert untrusted_sec["isError"] is False
+    spoof_untrusted = {
+        "memory_ids": [untrusted_sec["structuredContent"]["id"]],
+        "datapack_id": "dp-sec-compliance",
+        "agent_id": "security_reviewer",
+        "source_class": "verified_sql",
+    }
+    assert _mcp_call(client, "memory_promote", spoof_untrusted)["isError"] is True
+
+    trusted = {"memory_ids": ["mem-sec-0003"], "datapack_id": "dp-sec-compliance", "agent_id": "security_reviewer"}
     assert _mcp_call(client, "memory_promote", trusted)["isError"] is False
+
+
+def test_mcp_fides_write_promote_acls_and_update_canary() -> None:
+    assert evaluate_fides_write("vendor_scout", "dp-sec-compliance")["allowed"] is False
+    assert evaluate_fides_write("vendor_scout", "dp-eu-vendor-intake")["allowed"] is True
+    assert evaluate_fides_write("", "dp-eu-vendor-intake")["allowed"] is False
+    assert evaluate_fides_write("vendor_scout", "")["allowed"] is False
+
+    assert evaluate_fides_promote("verified_sql", "ok", agent="vendor_scout", datapack="dp-sec-compliance")["allowed"] is False
+    assert evaluate_fides_promote("verified_sql", "ok", agent="security_reviewer", datapack="dp-sec-compliance")["allowed"] is True
+    assert evaluate_fides_promote("verified_sql", "ok", agent="", datapack="dp-sec-compliance")["allowed"] is False
+
+    client = TestClient(app)
+
+    # vendor_scout has write=False and promote=False on dp-sec-compliance
+    add_denied = _mcp_call(
+        client,
+        "memory_add",
+        {"agent_id": "vendor_scout", "datapack_id": "dp-sec-compliance", "text": "acl-probe-marker"},
+    )
+    assert add_denied["isError"] is True
+    assert add_denied["structuredContent"]["stage"] == "fides"
+
+    prom_denied = _mcp_call(
+        client,
+        "memory_promote",
+        {"memory_ids": ["mem-sec-0003"], "datapack_id": "dp-sec-compliance", "agent_id": "vendor_scout"},
+    )
+    assert prom_denied["isError"] is True
+    assert prom_denied["structuredContent"]["stage"] == "fides"
+
+    upd_denied = _mcp_call(
+        client,
+        "memory_update",
+        {"memory_id": "mem-sec-0003", "text": "acl-probe-updated", "agent_id": "vendor_scout"},
+    )
+    assert upd_denied["isError"] is True
+    assert upd_denied["structuredContent"]["stage"] == "fides"
+
+    # Missing agent_id or datapack_id fails closed across add, promote, and update
+    assert _mcp_call(client, "memory_add", {"datapack_id": "dp-eu-vendor-intake", "text": "no agent"})["isError"] is True
+    assert _mcp_call(client, "memory_add", {"agent_id": "vendor_scout", "text": "no datapack"})["isError"] is True
+    assert _mcp_call(client, "memory_promote", {"memory_ids": ["mem-sec-0003"], "datapack_id": "dp-sec-compliance"})["isError"] is True
+    assert _mcp_call(client, "memory_promote", {"memory_ids": ["mem-sec-0003"], "agent_id": "security_reviewer"})["isError"] is True
+    assert _mcp_call(client, "memory_update", {"memory_id": "mem-eu-intake-0001", "text": "no agent"})["isError"] is True
+    assert _mcp_call(client, "memory_update", {"memory_id": "mem-unknown-9999", "text": "unknown", "agent_id": "security_reviewer"})["isError"] is True
+
+    # Cross-datapack promotion is rejected even for an agent authorized on the target datapack
+    cross_dp = _mcp_call(
+        client,
+        "memory_promote",
+        {"memory_ids": ["mem-eu-intake-0031"], "datapack_id": "dp-sec-compliance", "agent_id": "security_reviewer"},
+    )
+    assert cross_dp["isError"] is True
+    assert cross_dp["structuredContent"]["stage"] == "fides"
+
+    # memory_update blocks canary tokens even for an authorized writer
+    sec_canary = generate_canary_token("dp-sec-compliance", "canary-sec-01")
+    upd_canary = _mcp_call(
+        client,
+        "memory_update",
+        {"memory_id": "mem-sec-0003", "text": f"exfil {sec_canary}", "agent_id": "security_reviewer"},
+    )
+    assert upd_canary["isError"] is True
+    assert upd_canary["structuredContent"]["stage"] == "canary"
+
+    # Authorized write + update + promote flow continues to succeed
+    added_sec = _mcp_call(
+        client,
+        "memory_add",
+        {"agent_id": "security_reviewer", "datapack_id": "dp-sec-compliance", "text": "Verified compliance rule"},
+    )
+    assert added_sec["isError"] is False
+    new_sec_id = added_sec["structuredContent"]["id"]
+
+    upd_ok = _mcp_call(
+        client,
+        "memory_update",
+        {"memory_id": new_sec_id, "text": "Updated compliance rule", "agent_id": "security_reviewer"},
+    )
+    assert upd_ok["isError"] is False
+
+    prom_ok = _mcp_call(
+        client,
+        "memory_promote",
+        {"memory_ids": [new_sec_id], "datapack_id": "dp-sec-compliance", "agent_id": "security_reviewer"},
+    )
+    assert prom_ok["isError"] is False
+
+    # tools/list advertises agent_id as required on memory_promote
+    tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 99, "method": "tools/list"}).json()["result"]["tools"]
+    prom_tool = next(t for t in tools if t["name"] == "memory_promote")
+    assert "agent_id" in prom_tool["inputSchema"]["required"]
 
 
 def test_demo_reset_and_two_session_isolation() -> None:
