@@ -95,16 +95,57 @@ def _probe_db() -> bool:
 runtime_store = session_manager.default.store
 
 
+def _meko_client_config_key() -> tuple[Any, ...]:
+    return (
+        MekoClient,
+        os.getenv("MEKO_MODE", "local").strip().lower(),
+        os.getenv("MEKO_API_KEY", "").strip(),
+        os.getenv("MEKO_MCP_URL", "https://mcp.mekodata.ai/mcp").strip(),
+        os.getenv("MEKO_LOCAL_URL", "http://127.0.0.1:7777").strip(),
+        os.getenv("MEKO_LOCAL_TOKEN", "").strip(),
+        os.getenv("EXTERNAL_TIMEOUT_MS", "10000").strip(),
+        os.getenv("MEKO_DATAPACK_MAP_FILE", "docs/evidence/rc3-meko-datapacks.json").strip(),
+    )
+
+
+def get_meko_client(fastapi_app: FastAPI | None = None) -> MekoClient:
+    """Return the shared lifespan MekoClient, recreating it if runtime env or factory changed."""
+    target_app = fastapi_app or app
+    key = _meko_client_config_key()
+    client: MekoClient | None = getattr(target_app.state, "meko_client", None)
+    cached_key = getattr(target_app.state, "meko_client_config_key", None)
+    if client is None or cached_key != key:
+        client = MekoClient()
+        target_app.state.meko_client = client
+        target_app.state.meko_client_config_key = key
+    return client
+
+
 def reset_runtime_state(session_id: str | None = None) -> None:
     """Reset runtime immune state to seed defaults (used by tests and /api/demo/reset)."""
     session_manager.reset(session_id)
+    if session_id is None:
+        app.state.meko_client = None
+        app.state.meko_client_config_key = None
+        _MEKO_ANTIBODY_WRITES.clear()
+        _MEKO_LIVE_CACHE.update({"checked_at": 0.0, "mode": "", "live": False})
 
 
 @asynccontextmanager
 async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize DB health state on startup."""
+    """Initialize DB health state and shared MekoClient on startup, closing it on shutdown."""
     fastapi_app.state.db_up = _probe_db()
-    yield
+    client = get_meko_client(fastapi_app)
+    try:
+        yield
+    finally:
+        current: MekoClient | None = getattr(fastapi_app.state, "meko_client", None)
+        if current is not None:
+            await current.aclose()
+        elif client is not None:
+            await client.aclose()
+        fastapi_app.state.meko_client = None
+        fastapi_app.state.meko_client_config_key = None
 
 
 app = FastAPI(
@@ -113,6 +154,7 @@ app = FastAPI(
     description="Deterministic Memory Immune System & Antibody Vaccination Engine",
     lifespan=lifespan,
 )
+app.state.get_meko_client = lambda: get_meko_client(app)
 
 app.add_middleware(
     CORSMiddleware,
@@ -408,12 +450,13 @@ async def _is_meko_live() -> bool:
     now = time.monotonic()
     if _MEKO_LIVE_CACHE["mode"] == mode and (now - float(_MEKO_LIVE_CACHE["checked_at"])) < _MEKO_LIVE_TTL_S:
         return bool(_MEKO_LIVE_CACHE["live"])
-    meko = MekoClient(timeout_ms=min(int(os.getenv("EXTERNAL_TIMEOUT_MS", "10000")), 2500))
+    meko = get_meko_client()
     if not meko.api_key and mode == "cloud":
         _MEKO_LIVE_CACHE.update({"checked_at": now, "mode": mode, "live": False})
         return False
+    probe_timeout_s = min(int(os.getenv("EXTERNAL_TIMEOUT_MS", "10000")), 2500) / 1000.0
     try:
-        await meko.datapack_list(limit=10)
+        await asyncio.wait_for(meko.datapack_list(limit=10), timeout=probe_timeout_s)
         live = not meko.fallback_used
     except Exception:
         live = False
@@ -622,7 +665,7 @@ async def quarantine_decision(
 ) -> DecisionTrace:
     """Execute non-destructive quarantine: snapshot -> artifact_put -> deny-list -> memory_update."""
     session = session_manager.get(x_demo_session)
-    meko = MekoClient()
+    meko = get_meko_client()
     return await execute_quarantine_sequence(decision_no, meko, session=session)
 
 
@@ -637,7 +680,7 @@ async def replay_decision(
     if idx is None or decision is None:
         raise HTTPException(status_code=404, detail=f"Decision {decision_no} not found")
 
-    meko = MekoClient()
+    meko = get_meko_client()
     conv_id = decision.hops[0].conversation_id if decision.hops else f"conv-dec-{decision_no:03d}"
     turns = await meko.conversation_get(conv_id, limit=50, offset=0)
     replay_conv = await meko.conversation_create(
@@ -683,7 +726,7 @@ async def mint_decision_antibody(
     ab_dict = mint_antibody(decision_no, culprit_text, promotion_mode=promo_mode, recall_source="proxy_fallback")
 
     if promo_mode == "auto":
-        meko = MekoClient()
+        meko = get_meko_client()
         mem_id = await meko.memory_add(
             f"{ab_dict['id']}: {ab_dict['constraint']}",
             "dp-eu-vendor-intake",
@@ -733,7 +776,7 @@ async def promote_antibody(
     if not fides_check["allowed"]:
         raise HTTPException(status_code=403, detail=fides_check["reason"])
 
-    meko = MekoClient()
+    meko = get_meko_client()
     cached = _MEKO_ANTIBODY_WRITES.get(antibody_id)
     if cached is not None:
         mem_id, write_ok = cached  # one Meko write per antibody per process, not one per visitor

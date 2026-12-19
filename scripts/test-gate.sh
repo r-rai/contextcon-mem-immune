@@ -241,7 +241,50 @@ check "claude guard allows chmod +x .githooks/commit-msg" "$(guard_cmd 'chmod +x
 setup() {
   rm -rf "$W/r"; mkdir -p "$W/r"
   # Never copy attached Claude worktrees (full checkouts under .claude/worktrees/) into the sandbox.
-  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' ./scripts ./.claude ./.agents ./.githooks ./docs ./templates ./.gitignore ./GEMINI.md ./CLAUDE.md) | (cd "$W/r" && tar xf -)
+  local tar_items=(./scripts ./.claude ./.agents ./.githooks ./docs ./.gitignore ./GEMINI.md ./CLAUDE.md)
+  [ -d "$KIT/templates" ] && tar_items+=(./templates)
+  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' "${tar_items[@]}") | (cd "$W/r" && tar xf -)
+  if [ ! -d "$W/r/templates" ]; then
+    # Submission repos remove templates/ via cleanup-for-submit.sh --apply; synthesize minimal
+    # sandbox-only fixtures so kickoff.sh, VERIFY_SUBMIT=1, and cleanup-for-submit.sh tests still run.
+    mkdir -p "$W/r/templates"
+    cat > "$W/r/templates/SPEC-TEMPLATE.md" <<'TPL'
+# [Event Name] — Spec
+Profile: `[24h | 48h | multiday]` · `[web-live-url | deck-video-repo | cli | notebook]`
+## Paper-to-Toy Provenance
+TPL
+    cat > "$W/r/templates/GOALS-TEMPLATE.md" <<'TPL'
+# Goals
+<!-- format:multiday -->
+- CP2 (Days 2–3 Mid-Sprint — [date])
+<!-- /format:multiday -->
+<!-- format:48h -->
+- H46 buffer
+<!-- /format:48h -->
+<!-- format:24h -->
+- H22 buffer
+<!-- /format:24h -->
+<!-- profile:deck-video-repo -->
+- Official deck template exported
+<!-- /profile:deck-video-repo -->
+TPL
+    cat > "$W/r/templates/README-TEMPLATE.md" <<'TPL'
+# [Project Name]
+[One-line pitch]
+<!-- profile:web-live-url -->
+Live Demo: [URL]
+<!-- /profile:web-live-url -->
+<!-- profile:deck-video-repo -->
+Deck: [URL]
+<!-- /profile:deck-video-repo -->
+<!-- profile:cli -->
+CLI: [Usage command]
+<!-- /profile:cli -->
+<!-- profile:notebook -->
+Notebook: [Notebook path]
+<!-- /profile:notebook -->
+TPL
+  fi
   rm -rf "$W/r/docs/assets" "$W/r/docs/SPEC.md" "$W/r/docs/GOALS.md" "$W/r/docs/.kickoff-profile" "$W/r/scripts/quickstart.sh" "$W/r/scripts/app"
   cd "$W/r"
 }
