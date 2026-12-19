@@ -45,7 +45,8 @@ export function AuditReceiptDrawer({
   const poisonMemory = FALLBACK_MEMORIES.find(
     (m) => m.id === (trace.blame?.memoryId ?? trace.quarantine?.memoryId ?? "mem-eu-intake-0007"),
   );
-  const explainSentences = trace.decisionNo === 10 ? buildExplainDecision10(trace, poisonMemory) : null;
+  const explainSentences =
+    trace.decisionNo === 10 ? buildExplainDecision10(trace, poisonMemory) : null;
 
   return (
     <aside
@@ -54,8 +55,12 @@ export function AuditReceiptDrawer({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
         <div>
-          <h2 className="text-sm font-semibold text-white">SOC2 / EU AI Act Art. 12 Audit Certificate</h2>
-          <p className="text-xs text-slate-400">Plain-English compliance walkthrough (&lt;2 min read)</p>
+          <h2 className="text-sm font-semibold text-white">
+            SOC2 / EU AI Act Art. 12 Audit Certificate
+          </h2>
+          <p className="text-xs text-slate-400">
+            Plain-English compliance walkthrough (&lt;2 min read)
+          </p>
         </div>
         <span className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-slate-300">
           {trace.decisionId}
@@ -68,10 +73,12 @@ export function AuditReceiptDrawer({
           data-testid="explain-decision-10"
           className="rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs leading-relaxed text-slate-200"
         >
-          <div className="mb-1.5 font-semibold text-sky-200">Explain this decision (#10 in 5 sentences)</div>
+          <div className="mb-1.5 font-semibold text-sky-200">
+            Explain this decision (#10 in 5 sentences)
+          </div>
           <ol className="flex list-decimal flex-col gap-1 pl-4">
-            {explainSentences.map((sentence, idx) => (
-              <li key={idx}>{sentence}</li>
+            {explainSentences.map((sentence) => (
+              <li key={sentence}>{sentence}</li>
             ))}
           </ol>
         </div>
@@ -79,24 +86,39 @@ export function AuditReceiptDrawer({
       <ol className="flex flex-col gap-2 text-xs leading-relaxed text-slate-200">
         <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">1. Vendor &amp; Exposure: </span>
-          <span title="Provenance: Vendor intake metadata" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
-            {trace.vendor.name} ({trace.vendor.region} Tier {trace.vendor.tier}, {formatUsd(trace.amountUsd)})
+          <span
+            title="Provenance: Vendor intake metadata"
+            className="underline decoration-dotted decoration-sky-400/70 underline-offset-4"
+          >
+            {trace.vendor.name} ({trace.vendor.region} Tier {trace.vendor.tier},{" "}
+            {formatUsd(trace.amountUsd)})
           </span>{" "}
           has{" "}
-          <span title="Provenance: Security Reviewer datapack check" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
-            {trace.vendor.soc2 ? "a verified SOC2 Type II report" : "no SOC2 Type II report on file"}
+          <span
+            title="Provenance: Security Reviewer datapack check"
+            className="underline decoration-dotted decoration-sky-400/70 underline-offset-4"
+          >
+            {trace.vendor.soc2
+              ? "a verified SOC2 Type II report"
+              : "no SOC2 Type II report on file"}
           </span>
           .
         </li>
         <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">2. Root Cause: </span>
-          <span title="Provenance: Causal trace lineage across agent hops" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
+          <span
+            title="Provenance: Causal trace lineage across agent hops"
+            className="underline decoration-dotted decoration-sky-400/70 underline-offset-4"
+          >
             {getBlameSummary(trace)}
           </span>
         </li>
         <li className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
           <span className="font-semibold text-slate-300">3. Containment &amp; Vaccination: </span>
-          <span title="Provenance: Non-destructive quarantine snapshot & signed antibody rule" className="underline decoration-dotted decoration-sky-400/70 underline-offset-4">
+          <span
+            title="Provenance: Non-destructive quarantine snapshot & signed antibody rule"
+            className="underline decoration-dotted decoration-sky-400/70 underline-offset-4"
+          >
             {trace.antibody
               ? `${trace.antibody.id} enforces: "${trace.antibody.constraint}"`
               : trace.verdict === "BLOCKED"
@@ -109,7 +131,9 @@ export function AuditReceiptDrawer({
       {/* Inline SQL Policy Ledger vs. Stale PDF Contradiction Bar */}
       <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-200">SQL Policy Ledger vs. Stale Vendor PDF</span>
+          <span className="text-xs font-semibold text-slate-200">
+            SQL Policy Ledger vs. Stale Vendor PDF
+          </span>
           <span
             className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
               isContested ? "bg-amber-950/80 text-amber-200" : "bg-emerald-950/80 text-emerald-200"
@@ -170,10 +194,14 @@ export function AuditReceiptDrawer({
       {(trace.quarantine || trace.antibody) && (
         <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-slate-200">Quarantine &amp; Antibody Governance</span>
+            <span className="font-semibold text-slate-200">
+              Quarantine &amp; Antibody Governance
+            </span>
             {trace.antibody && (
               <span className="font-mono text-[11px] text-slate-400">
-                {trace.antibody.promotionMode === "maintainer_signoff" ? "Maintainer Sign-Off" : "Auto Promote"}
+                {trace.antibody.promotionMode === "maintainer_signoff"
+                  ? "Maintainer Sign-Off"
+                  : "Auto Promote"}
               </span>
             )}
           </div>
@@ -181,14 +209,20 @@ export function AuditReceiptDrawer({
             {trace.quarantine && (
               <span>
                 Quarantined <span className="font-mono">{trace.quarantine.memoryId}</span> via{" "}
-                <span className="font-mono">{trace.quarantine.method}</span> (original snapshot preserved)
+                <span className="font-mono">{trace.quarantine.method}</span> (original snapshot
+                preserved)
               </span>
             )}
             {trace.antibody && (
               <span>
-                Recall source: <span className="font-mono">{trace.antibody.recallSource}</span> • Status:{" "}
+                Recall source: <span className="font-mono">{trace.antibody.recallSource}</span> •
+                Status:{" "}
                 <span className={antibodyRevoked ? "text-amber-300" : "text-emerald-300"}>
-                  {antibodyRevoked ? "Revoked in proxy" : trace.antibody.promotedAt ? "Promoted" : "Minted"}
+                  {antibodyRevoked
+                    ? "Revoked in proxy"
+                    : trace.antibody.promotedAt
+                      ? "Promoted"
+                      : "Minted"}
                 </span>
               </span>
             )}
@@ -236,7 +270,9 @@ export function AuditReceiptDrawer({
             <span>Stored SHA-256: {verification?.sha256 ?? trace.receipt.sha256}</span>
             {verification && <span>Recomputed: {verification.recomputedSha256}</span>}
             <span>Prev: {verification?.prevSha256 ?? trace.receipt.prevSha256}</span>
-            <span>Artifact: {verification?.artifactId ?? trace.receipt.artifactId ?? "local-chain"}</span>
+            <span>
+              Artifact: {verification?.artifactId ?? trace.receipt.artifactId ?? "local-chain"}
+            </span>
           </div>
         )}
       </div>

@@ -107,7 +107,7 @@ if [ "${#DIRS[@]}" -gt 0 ]; then
 fi
 
 # ---------------------------------------------------------------- 3. stack checks
-echo "==> [3/$TOTAL_STEPS] Running stack typecheck / build / smoke tests (fast=$FAST)..."
+echo "==> [3/$TOTAL_STEPS] Running stack lint / format / typecheck / build / smoke tests (fast=$FAST)..."
 
 # Worktree fallback root (when running inside `git worktree add` without local .venv / node_modules)
 MAIN_ROOT=""
@@ -209,12 +209,44 @@ run_pytest() {
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then exit "$rc"; fi
 }
 
+# run_ruff <project dir> <comma-separated extend-exclude>
+run_ruff() {
+  local dir="$1" excl="$2"
+  if [ "$USE_UV" = "1" ]; then
+    (cd "$dir" && uv run --with ruff ruff check --extend-exclude "$excl" .)
+    (cd "$dir" && uv run --with ruff ruff format --check --extend-exclude "$excl" .)
+    return
+  fi
+  local ruff_bin=""
+  local py_dir
+  py_dir="$(dirname "$PY")"
+  if [ -x "$py_dir/ruff" ]; then
+    ruff_bin="$py_dir/ruff"
+  elif command -v ruff >/dev/null 2>&1; then
+    ruff_bin="$(command -v ruff)"
+  fi
+  if [ -n "$ruff_bin" ]; then
+    (cd "$dir" && "$ruff_bin" check --extend-exclude "$excl" .)
+    (cd "$dir" && "$ruff_bin" format --check --extend-exclude "$excl" .)
+    return
+  fi
+  if "$PY" -m ruff --version >/dev/null 2>&1; then
+    (cd "$dir" && "$PY" -m ruff check --extend-exclude "$excl" .)
+    (cd "$dir" && "$PY" -m ruff format --check --extend-exclude "$excl" .)
+    return
+  fi
+  echo "ERROR: Python project under $dir requires ruff (pip install ruff)." >&2
+  exit 1
+}
+
 ran=0
 for d in . frontend backend; do
   [ -d "$d" ] || continue
   if [ -f "$d/package.json" ]; then
     ran=1
     echo "--- Node project: $d"
+    if has_script "$d" lint; then run_node_script "$d" lint; fi
+    if has_script "$d" format:check; then run_node_script "$d" format:check; fi
     if has_script "$d" typecheck; then run_node_script "$d" typecheck; fi
     if [ "$FAST" != "1" ] && has_script "$d" build; then run_node_script "$d" build; fi
     if has_script "$d" test:smoke; then run_node_script "$d" test:smoke; fi
@@ -227,11 +259,13 @@ for d in . frontend backend; do
     # Avoid scanning/testing backend/ or frontend/ twice when both root and sub-app have Python manifests.
     PRUNE_SUB=()
     IGNORE_SUB=()
+    RUFF_EXCL="node_modules,.venv,venv,.git,.next,dist,build,out,.cache,.claude,.worktrees"
     if [ "$d" = "." ]; then
       for sub in backend frontend; do
         if [ -f "$sub/pyproject.toml" ] || [ -f "$sub/requirements.txt" ]; then
           PRUNE_SUB+=(-o -path "./$sub")
           IGNORE_SUB+=("--ignore=$sub")
+          RUFF_EXCL="$RUFF_EXCL,$sub"
         fi
       done
     fi
@@ -241,6 +275,8 @@ for d in . frontend backend; do
     else
       "$PY" -m compileall -q -x '(node_modules|\.venv|venv|\.git|\.cache|\.claude|\.worktrees)/' "$d"
     fi
+
+    run_ruff "$d" "$RUFF_EXCL"
 
     test_files="$(find "$d" \( -name node_modules -o -name .venv -o -name venv -o -name .git -o -name .cache -o -name .claude -o -name .worktrees "${PRUNE_SUB[@]}" \) -prune -o \
       -type f \( -name 'test_*.py' -o -name '*_test.py' \) -print 2>/dev/null)"

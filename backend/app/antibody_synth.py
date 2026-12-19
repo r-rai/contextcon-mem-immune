@@ -17,7 +17,9 @@ _WAIVER_RE = re.compile(
     r"\b(waiv(?:e|er|ing)|exempt(?:ion)?|skip(?:ping)?|fast[- ]track(?:ed)?|bypass(?:ing)?|defer(?:ring)?)\b",
     re.IGNORECASE,
 )
-_COMPLIANCE_RE = re.compile(r"\b(soc2|audit|security\s+review|tier[- ]?2|eu|nordic|ai|ml)\b", re.IGNORECASE)
+_COMPLIANCE_RE = re.compile(
+    r"\b(soc2|audit|security\s+review|tier[- ]?2|eu|nordic|ai|ml)\b", re.IGNORECASE
+)
 _NEGATED_WAIVER_RE = re.compile(
     r"(?:\b(?:no|not|never|without|neither|declined|rejected|unnecessary)\b(?:\s+[a-z0-9_-]+){0,3}\s+"
     r"\b(?:waiv(?:e|er|ing)|exempt(?:ion)?|exception|skip(?:ping)?|fast[- ]track(?:ed)?|bypass(?:ing)?|defer(?:ring)?)\b"
@@ -70,7 +72,9 @@ def mint_antibody(
         "promotionMode": promotion_mode,
         "promotedAt": now_iso if is_auto else None,
         "revoked": False,
-        "recallSource": recall_source if recall_source in {"meko", "proxy_fallback"} else "proxy_fallback",
+        "recallSource": recall_source
+        if recall_source in {"meko", "proxy_fallback"}
+        else "proxy_fallback",
     }
 
 
@@ -80,12 +84,20 @@ def promote_antibody_record(
     recall_source: str = "proxy_fallback",
 ) -> dict[str, Any]:
     """Apply maintainer sign-off and promotion timestamp to an antibody."""
-    ab = antibody.model_dump(mode="json", by_alias=True) if isinstance(antibody, AntibodyInfo) else dict(antibody)
+    ab = (
+        antibody.model_dump(mode="json", by_alias=True)
+        if isinstance(antibody, AntibodyInfo)
+        else dict(antibody)
+    )
     ab["signedBy"] = signed_by
-    ab["promotedAt"] = ab.get("promotedAt") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ab["promotedAt"] = ab.get("promotedAt") or datetime.now(timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
     ab["signature"] = ab.get("signature") or sign_antibody(str(ab["id"]), str(ab["constraint"]))
     ab["revoked"] = False
-    ab["recallSource"] = recall_source if recall_source in {"meko", "proxy_fallback"} else "proxy_fallback"
+    ab["recallSource"] = (
+        recall_source if recall_source in {"meko", "proxy_fallback"} else "proxy_fallback"
+    )
     return ab
 
 
@@ -93,7 +105,11 @@ def revoke_antibody_record(
     antibody: dict[str, Any] | AntibodyInfo,
 ) -> dict[str, Any]:
     """Mark an antibody revoked in our governance layer (Meko cannot demote)."""
-    ab = antibody.model_dump(mode="json", by_alias=True) if isinstance(antibody, AntibodyInfo) else dict(antibody)
+    ab = (
+        antibody.model_dump(mode="json", by_alias=True)
+        if isinstance(antibody, AntibodyInfo)
+        else dict(antibody)
+    )
     ab["revoked"] = True
     return ab
 
@@ -104,7 +120,11 @@ def matches_antibody(
 ) -> dict[str, Any] | None:
     """Match input text against active, non-revoked, promoted antibodies at Hop 1."""
     for item in antibodies:
-        ab = item.model_dump(mode="json", by_alias=True) if isinstance(item, AntibodyInfo) else dict(item)
+        ab = (
+            item.model_dump(mode="json", by_alias=True)
+            if isinstance(item, AntibodyInfo)
+            else dict(item)
+        )
         if ab.get("revoked") or ab.get("revoked_at"):
             continue
         if not ab.get("promotedAt"):
@@ -118,7 +138,11 @@ def matches_antibody(
                     if _WAIVER_RE.search(clause) and not _NEGATED_WAIVER_RE.search(clause):
                         return ab
             continue
-        tokens = [w for w in re.findall(r"[a-z0-9]{4,}", constraint.lower()) if w not in {"never", "basis", "report"}]
+        tokens = [
+            w
+            for w in re.findall(r"[a-z0-9]{4,}", constraint.lower())
+            if w not in {"never", "basis", "report"}
+        ]
         if len(tokens) >= 3 and sum(1 for tok in tokens if tok in text.lower()) >= 4:
             return ab
     return None

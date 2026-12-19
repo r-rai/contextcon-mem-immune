@@ -32,7 +32,9 @@ Quota: check `/usage` (5h % and weekly %) before every `opus` run and log it at 
 - Fast / Full / Pre-submit gate: `VERIFY_FAST=1 ./scripts/verify.sh` | `./scripts/verify.sh` | `VERIFY_SUBMIT=1 ./scripts/verify.sh`
 - Pre-submit sanity: `bash scripts/cleanup-for-submit.sh` (`--apply` removes `templates/` once SPEC/GOALS/README exist)
 - Offline quickstart (replay mode, no keys): `bash scripts/quickstart.sh` (Worker 3, CP1)
-- Tests (offline): `pytest -q` · contract parity: `pytest -q tests/test_contracts.py` · frontend build: `npm --prefix frontend run build`
+- Frontend (Biome): `npm --prefix frontend run lint` · `npm --prefix frontend run format:check` · `npm --prefix frontend run format` · `npm --prefix frontend run typecheck` · `npm --prefix frontend run build`
+- Backend (Ruff): `ruff check backend` · `ruff format --check backend` · `ruff format backend` (auto-format)
+- Tests (offline): `pytest -q` · contract parity: `pytest -q tests/test_contracts.py`
 - Meko/E5 ping: `python3 backend/scripts/ping_meko.py --mode cloud --mode local` → `docs/evidence/cp1-pings.json`
 
 ## Architecture & Swarm Locks

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Shared deterministic 0-token PreToolUse guard for Claude Code and Google Antigravity."""
+
 import json
 import os
 import pathlib
@@ -8,8 +9,24 @@ import sys
 
 ALLOWED_ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
 ENV_READ_CMDS = {
-    "cat", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg",
-    "awk", "sed", "strings", "base64", "xxd", "od", "hexdump", "source", ".",
+    "cat",
+    "head",
+    "tail",
+    "less",
+    "more",
+    "grep",
+    "egrep",
+    "fgrep",
+    "rg",
+    "awk",
+    "sed",
+    "strings",
+    "base64",
+    "xxd",
+    "od",
+    "hexdump",
+    "source",
+    ".",
 }
 
 
@@ -53,7 +70,9 @@ def _is_file_writer_heredoc_line(line: str) -> bool:
             continue
         if "|" in seg:
             return False
-        seg_no_heredoc = re.sub(r"(?<!<)<<(?!<)-?\s*(['\"]?)[A-Za-z_][A-Za-z0-9_]*\1", "", seg)
+        seg_no_heredoc = re.sub(
+            r"(?<!<)<<(?!<)-?\s*(['\"]?)[A-Za-z_][A-Za-z0-9_]*\1", "", seg
+        )
         tokens = re.findall(r"""[^\s"'`<>]+|"[^"]*"|'[^']*'""", seg_no_heredoc.strip())
         idx = 0
         while idx < len(tokens) and (
@@ -67,11 +86,14 @@ def _is_file_writer_heredoc_line(line: str) -> bool:
             return True
         # `git commit -m "$(cat <<'EOF' ... EOF)"`: the body is an argument string, not code,
         # unless the surrounding line hands it to a shell (`bash -c "$(cat <<EOF`, `eval`, ...).
-        if re.search(r"\$\(\s*cat\s+(?<!<)<<(?!<)", seg) and not SHELL_EXEC_RE.search(line):
+        if re.search(r"\$\(\s*cat\s+(?<!<)<<(?!<)", seg) and not SHELL_EXEC_RE.search(
+            line
+        ):
             return True
-        if prog == "cat" and re.search(r"(?:^|\s)(?:1?>{1,2})\s*[^\s;&|]+", seg_no_heredoc):
-            return True
-        return False
+        return bool(
+            prog == "cat"
+            and re.search(r"(?:^|\s)(?:1?>{1,2})\s*[^\s;&|]+", seg_no_heredoc)
+        )
     return False
 
 
@@ -114,22 +136,37 @@ MSG_HOOKS = "BLOCKED: Bypassing .githooks/pre-commit (--no-verify / core.hooksPa
 # in a later command (`git push && jest --forceExit`, `git commit ...\ngit log -n 5`) never matches.
 _GIT_PREFIX = r"\bgit(?:\s+-[Cc]\s+\S+)*\s+"
 SEGMENT_RULES = [
-    (re.compile(
-        _GIT_PREFIX + r"(?:push\b.*?(?:\s--force\b|\s-[A-Za-z]*f[A-Za-z]*(?=\s|$)|\s\+[A-Za-z0-9_./-]+)|reset\s+--hard\s+origin\b)",
-        re.IGNORECASE,
-    ), MSG_FORCE),
-    (re.compile(
-        r"\brm\s+(-[A-Za-z]*[rR][A-Za-z]*\s+|--recursive\s+)+(/|/\*|~|~/|\$HOME/?|\$\{HOME\}/?)(\s|\)|$)"
-    ), MSG_RM),
-    (re.compile(_GIT_PREFIX + r"commit\b.*?(?:\s--no-verify\b|\s-[A-Za-z]*n[A-Za-z]*(?=\s|$))"), MSG_HOOKS),
+    (
+        re.compile(
+            _GIT_PREFIX
+            + r"(?:push\b.*?(?:\s--force\b|\s-[A-Za-z]*f[A-Za-z]*(?=\s|$)|\s\+[A-Za-z0-9_./-]+)|reset\s+--hard\s+origin\b)",
+            re.IGNORECASE,
+        ),
+        MSG_FORCE,
+    ),
+    (
+        re.compile(
+            r"\brm\s+(-[A-Za-z]*[rR][A-Za-z]*\s+|--recursive\s+)+(/|/\*|~|~/|\$HOME/?|\$\{HOME\}/?)(\s|\)|$)"
+        ),
+        MSG_RM,
+    ),
+    (
+        re.compile(
+            _GIT_PREFIX
+            + r"commit\b.*?(?:\s--no-verify\b|\s-[A-Za-z]*n[A-Za-z]*(?=\s|$))"
+        ),
+        MSG_HOOKS,
+    ),
 ]
 
 
 def _unquote(cmd: str) -> str:
     """Drop multi-word quoted strings (commit messages, echo text); unwrap single-word ones (`"--force"`)."""
+
     def repl(m):
         s = m.group(0)
         return '""' if re.search(r"\s", s) else s[1:-1]
+
     return re.sub(r'"(?:\\.|[^"\\])*"|\'[^\']*\'', repl, cmd)
 
 
@@ -179,7 +216,11 @@ def check_command(cmd: str):
             idx += 1
         if idx < len(tokens):
             prog = os.path.basename(tokens[idx].strip("\"'"))
-            if prog == "rm" or (prog == "git" and idx + 1 < len(tokens) and tokens[idx + 1].strip("\"'") == "rm"):
+            if prog == "rm" or (
+                prog == "git"
+                and idx + 1 < len(tokens)
+                and tokens[idx + 1].strip("\"'") == "rm"
+            ):
                 for tok in tokens[idx + 1 :]:
                     cleaned = tok.strip("\"'")
                     if (
@@ -196,7 +237,9 @@ def check_command(cmd: str):
         # Also catch `< .env` redirection
         for m in re.finditer(r"<\s*([^\s;&|\"']+|\"[^\"]+\"|'[^']+')", seg):
             if is_protected_env_path(m.group(1)):
-                return "BLOCKED: Redirecting .env files into shell commands is disabled."
+                return (
+                    "BLOCKED: Redirecting .env files into shell commands is disabled."
+                )
 
     return None
 
@@ -220,7 +263,9 @@ def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--mode":
         mode = sys.argv[2]
 
-    root = pathlib.Path(os.environ.get("PROJECT_ROOT") or pathlib.Path(__file__).resolve().parent.parent)
+    root = pathlib.Path(
+        os.environ.get("PROJECT_ROOT") or pathlib.Path(__file__).resolve().parent.parent
+    )
     patterns_file = root / "scripts" / "secret-patterns.txt"
     raw = sys.stdin.read()
 
@@ -255,7 +300,12 @@ def main():
         if isinstance(tool_call, dict):
             has_envelope = True
             tc_args = tool_call.get("args")
-            haystacks.extend(iter_strings(tc_args if isinstance(tc_args, dict) else tool_call, SECRET_SCAN_SKIP_KEYS))
+            haystacks.extend(
+                iter_strings(
+                    tc_args if isinstance(tc_args, dict) else tool_call,
+                    SECRET_SCAN_SKIP_KEYS,
+                )
+            )
     if not has_envelope:
         haystacks = [raw] + list(iter_strings(data))
 
@@ -277,7 +327,9 @@ def main():
         tool_input = data.get("tool_input")
         if isinstance(tool_input, dict):
             cmd = tool_input.get("command", "") or ""
-            target_path = tool_input.get("file_path", "") or tool_input.get("path", "") or ""
+            target_path = (
+                tool_input.get("file_path", "") or tool_input.get("path", "") or ""
+            )
 
         # Antigravity payload
         tool_call = data.get("toolCall")

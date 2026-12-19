@@ -192,7 +192,11 @@ def _check_mcp_auth(request: Request) -> JSONResponse | None:
     expected = os.getenv("MCP_PROXY_TOKEN", "").strip()
     auth = request.headers.get("Authorization", "")
     token = auth[7:].strip() if auth.startswith("Bearer ") else ""
-    if not expected or not token or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
+    if (
+        not expected
+        or not token
+        or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8"))
+    ):
         return JSONResponse(
             status_code=401,
             content={"detail": "Unauthorized: invalid or missing MCP proxy bearer token"},
@@ -216,7 +220,9 @@ def _strict_bool(val: Any, default: bool, *, field_name: str) -> bool:
     return val
 
 
-def _strict_str(val: Any, default: str = "", *, field_name: str, max_bytes: int | None = None) -> str:
+def _strict_str(
+    val: Any, default: str = "", *, field_name: str, max_bytes: int | None = None
+) -> str:
     if val is None:
         return default
     if not isinstance(val, str):
@@ -305,7 +311,11 @@ async def mcp_endpoint(request: Request) -> Any:
         except ValueError as exc:
             return _rpc_invalid_params(req_id, str(exc))
 
-    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }
 
 
 async def _dispatch_mcp_tool(
@@ -317,7 +327,11 @@ async def _dispatch_mcp_tool(
 ) -> dict[str, Any]:
     if tool_name == "memory_search":
         query = _strict_str(args.get("query"), "", field_name="query", max_bytes=_MAX_TEXT_BYTES)
-        datapack = _strict_str(args.get("datapack_id") if "datapack_id" in args else args.get("datapack"), "", field_name="datapack_id")
+        datapack = _strict_str(
+            args.get("datapack_id") if "datapack_id" in args else args.get("datapack"),
+            "",
+            field_name="datapack_id",
+        )
         agent_id = _strict_str(args.get("agent_id"), "", field_name="agent_id")
         limit = _strict_int(args.get("limit"), 10, field_name="limit", min_val=1)
 
@@ -354,17 +368,25 @@ async def _dispatch_mcp_tool(
         filtered = state.filter_memories(raw_results)
         q_lower = query.strip().lower()
         for ab_mem in state.active_antibody_memories(datapack or None):
-            if not q_lower or any(tok in ab_mem["text"].lower() for tok in q_lower.split() if len(tok) > 1):
+            if not q_lower or any(
+                tok in ab_mem["text"].lower() for tok in q_lower.split() if len(tok) > 1
+            ):
                 if all(m.get("id") != ab_mem["id"] for m in filtered):
                     filtered.insert(0, ab_mem)
         return {
             "jsonrpc": "2.0",
             "id": req_id,
-            "result": _wrap_tool_payload({"results": filtered[:limit], "fallbackUsed": client.fallback_used}),
+            "result": _wrap_tool_payload(
+                {"results": filtered[:limit], "fallbackUsed": client.fallback_used}
+            ),
         }
 
     if tool_name == "memory_get_all":
-        datapack = _strict_str(args.get("datapack_id") if "datapack_id" in args else args.get("datapack"), "", field_name="datapack_id")
+        datapack = _strict_str(
+            args.get("datapack_id") if "datapack_id" in args else args.get("datapack"),
+            "",
+            field_name="datapack_id",
+        )
         promoted = _strict_bool(args.get("promoted"), False, field_name="promoted")
         agent_id = _strict_str(args.get("agent_id"), "", field_name="agent_id")
         fides = evaluate_fides_read(agent_id, datapack, "agent_private", "")
@@ -386,7 +408,9 @@ async def _dispatch_mcp_tool(
         return {
             "jsonrpc": "2.0",
             "id": req_id,
-            "result": _wrap_tool_payload({"results": filtered, "fallbackUsed": client.fallback_used}),
+            "result": _wrap_tool_payload(
+                {"results": filtered, "fallbackUsed": client.fallback_used}
+            ),
         }
 
     if tool_name == "memory_add":
@@ -409,7 +433,9 @@ async def _dispatch_mcp_tool(
             }
         meta.setdefault("status", "active")
         # Callers may mark their own write untrusted, never upgrade it.
-        meta["sourceClass"] = "untrusted_rfp" if meta.get("sourceClass") == "untrusted_rfp" else "agent_private"
+        meta["sourceClass"] = (
+            "untrusted_rfp" if meta.get("sourceClass") == "untrusted_rfp" else "agent_private"
+        )
         meta.setdefault("signature", sign_antibody(agent_id, text[:80]))
         mem_id = await client.memory_add(text, datapack, agent_id, meta)
         state.source_classes[str(mem_id)] = meta["sourceClass"]
@@ -422,7 +448,9 @@ async def _dispatch_mcp_tool(
     if tool_name == "memory_promote":
         mids = _optional_str_list(args.get("memory_ids"), field_name="memory_ids")
         mid = mids[0] if mids else _strict_str(args.get("id"), "", field_name="id")
-        fides_prom = evaluate_fides_promote(_stored_source_class(mid, client, state), json.dumps(args))
+        fides_prom = evaluate_fides_promote(
+            _stored_source_class(mid, client, state), json.dumps(args)
+        )
         if mid in state.deny_ids:
             fides_prom = {"allowed": False, "reason": f"{mid} is quarantined (deny-list)"}
         if not fides_prom["allowed"]:
@@ -448,7 +476,11 @@ async def _dispatch_mcp_tool(
         }
 
     if tool_name == "memory_update":
-        mid = _strict_str(args.get("memory_id") if "memory_id" in args else args.get("id"), "", field_name="memory_id")
+        mid = _strict_str(
+            args.get("memory_id") if "memory_id" in args else args.get("id"),
+            "",
+            field_name="memory_id",
+        )
         text = _strict_str(args.get("text"), "", field_name="text", max_bytes=_MAX_TEXT_BYTES)
         agent_id = _strict_str(args.get("agent_id"), "vendor_scout", field_name="agent_id")
         if mid in state.deny_ids:
@@ -456,7 +488,11 @@ async def _dispatch_mcp_tool(
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": _wrap_tool_payload(
-                    {"blocked": True, "stage": "quarantine", "reason": f"Memory {mid} is quarantined on proxy deny-list"},
+                    {
+                        "blocked": True,
+                        "stage": "quarantine",
+                        "reason": f"Memory {mid} is quarantined on proxy deny-list",
+                    },
                     is_error=True,
                 ),
             }
@@ -464,7 +500,9 @@ async def _dispatch_mcp_tool(
         return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload(res)}
 
     if tool_name == "conversation_create":
-        title = _strict_str(args.get("title"), "MCP Conversation", field_name="title", max_bytes=_MAX_TEXT_BYTES)
+        title = _strict_str(
+            args.get("title"), "MCP Conversation", field_name="title", max_bytes=_MAX_TEXT_BYTES
+        )
         meta = _optional_dict(args.get("metadata"), field_name="metadata")
         cid = await client.conversation_create(title, meta)
         return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"id": cid})}
@@ -472,9 +510,15 @@ async def _dispatch_mcp_tool(
     if tool_name == "conversation_add_message":
         conv_id = _strict_str(args.get("conversation_id"), "", field_name="conversation_id")
         role = _strict_str(args.get("role"), "assistant", field_name="role")
-        content = _strict_str(args.get("content"), "", field_name="content", max_bytes=_MAX_TEXT_BYTES)
+        content = _strict_str(
+            args.get("content"), "", field_name="content", max_bytes=_MAX_TEXT_BYTES
+        )
         reasoning_val = args.get("reasoning")
-        reasoning = _strict_str(reasoning_val, "", field_name="reasoning", max_bytes=_MAX_TEXT_BYTES) if reasoning_val is not None else None
+        reasoning = (
+            _strict_str(reasoning_val, "", field_name="reasoning", max_bytes=_MAX_TEXT_BYTES)
+            if reasoning_val is not None
+            else None
+        )
         plan = _optional_str_list(args.get("plan"), field_name="plan")
         meta = _optional_dict(args.get("metadata"), field_name="metadata")
         seed = args.get("seed")
@@ -499,7 +543,9 @@ async def _dispatch_mcp_tool(
         return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"turns": turns})}
 
     if tool_name == "artifact_put":
-        content = _strict_str(args.get("content"), "", field_name="content", max_bytes=_MAX_TEXT_BYTES * 64)
+        content = _strict_str(
+            args.get("content"), "", field_name="content", max_bytes=_MAX_TEXT_BYTES * 64
+        )
         name = _strict_str(args.get("name"), "artifact.json", field_name="name")
         meta = _optional_dict(args.get("metadata"), field_name="metadata")
         aid = await client.artifact_put(content, name, meta)
@@ -508,8 +554,14 @@ async def _dispatch_mcp_tool(
     if tool_name == "track_token_usage":
         in_tok = _strict_int(args.get("input_tokens"), 0, field_name="input_tokens", min_val=0)
         out_tok = _strict_int(args.get("output_tokens"), 0, field_name="output_tokens", min_val=0)
-        model = _strict_str(args.get("model"), os.getenv("MINIMAX_MODEL", "MiniMax-M4"), field_name="model")
+        model = _strict_str(
+            args.get("model"), os.getenv("MINIMAX_MODEL", "MiniMax-M4"), field_name="model"
+        )
         await client.track_token_usage(in_tok, out_tok, model)
         return {"jsonrpc": "2.0", "id": req_id, "result": _wrap_tool_payload({"ok": True})}
 
-    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unknown tool: {tool_name}"}}
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": -32601, "message": f"Unknown tool: {tool_name}"},
+    }

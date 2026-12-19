@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AuditReceiptDrawer } from "@/components/AuditReceiptDrawer";
-import { OutbreakCanvas, type ImmuneLoopStep } from "@/components/OutbreakCanvas";
+import { type ImmuneLoopStep, OutbreakCanvas } from "@/components/OutbreakCanvas";
 import { RedTeamBar } from "@/components/RedTeamBar";
 import {
   ApiError,
@@ -78,7 +78,9 @@ export default function HomePage() {
         (ev) => {
           if (controller.signal.aborted) return;
           setStages((prev) => {
-            const withoutInit = prev.filter((item) => item.message !== `Streaming decision #${decisionNo} trace`);
+            const withoutInit = prev.filter(
+              (item) => item.message !== `Streaming decision #${decisionNo} trace`,
+            );
             return [...withoutInit, ev];
           });
         },
@@ -339,9 +341,9 @@ export default function HomePage() {
           aria-label="Live SSE pipeline stage progress"
           className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-3.5 py-2.5"
         >
-          {stages.map((ev, idx) => (
+          {stages.map((ev) => (
             <div
-              key={`${ev.stage}-${idx}`}
+              key={`${ev.stage}-${ev.elapsedMs}-${ev.message}`}
               className={`flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${stagePillTone(ev.status)}`}
             >
               <span className="uppercase tracking-wide opacity-80">{ev.stage}</span>

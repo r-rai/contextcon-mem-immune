@@ -82,7 +82,13 @@ async def run_write() -> int:
             continue
         created_id = await client.datapack_create(dp_name, dp_desc, conversation_id=bootstrap_conv)
         if client.fallback_used or not created_id or created_id == dp_name:
-            errors.append({"step": "datapack_create", "datapack": dp_name, "error": client.last_error or "no uuid returned"})
+            errors.append(
+                {
+                    "step": "datapack_create",
+                    "datapack": dp_name,
+                    "error": client.last_error or "no uuid returned",
+                }
+            )
         else:
             datapacks_map[dp_name] = created_id
 
@@ -98,7 +104,9 @@ async def run_write() -> int:
         "errors": errors,
     }
     DATAPACKS_EVIDENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    DATAPACKS_EVIDENCE_PATH.write_text(json.dumps(datapack_evidence, indent=2) + "\n", encoding="utf-8")
+    DATAPACKS_EVIDENCE_PATH.write_text(
+        json.dumps(datapack_evidence, indent=2) + "\n", encoding="utf-8"
+    )
     if not datapack_evidence["ok"]:
         print(f"ERROR: Failed to provision all 4 datapacks: {errors}", file=sys.stderr)
         return 1
@@ -148,7 +156,13 @@ async def run_write() -> int:
             datapack_id=first_dp,
         )
         if client.fallback_used:
-            errors.append({"step": "conversation_create", "decisionId": dec.decision_id, "error": client.last_error})
+            errors.append(
+                {
+                    "step": "conversation_create",
+                    "decisionId": dec.decision_id,
+                    "error": client.last_error,
+                }
+            )
             continue
 
         msg_ids: list[str] = []
@@ -174,7 +188,12 @@ async def run_write() -> int:
             )
             if client.fallback_used:
                 errors.append(
-                    {"step": "conversation_add_message", "decisionId": dec.decision_id, "hop": hop.hop, "error": client.last_error}
+                    {
+                        "step": "conversation_add_message",
+                        "decisionId": dec.decision_id,
+                        "hop": hop.hop,
+                        "error": client.last_error,
+                    }
                 )
             else:
                 msg_ids.append(mid)
@@ -205,7 +224,9 @@ async def run_write() -> int:
             agent_id=first_agent,
         )
         if client.fallback_used:
-            errors.append({"step": "artifact_put", "decisionId": dec.decision_id, "error": client.last_error})
+            errors.append(
+                {"step": "artifact_put", "decisionId": dec.decision_id, "error": client.last_error}
+            )
 
         decision_records.append(
             {
@@ -223,7 +244,9 @@ async def run_write() -> int:
         )
 
     traces_evidence = {
-        "ok": len(decision_records) == 13 and len(memory_records) == len(seed.memories) and not errors,
+        "ok": len(decision_records) == 13
+        and len(memory_records) == len(seed.memories)
+        and not errors,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "url": client.mcp_url,
         "bootstrapConversationId": bootstrap_conv,
@@ -249,7 +272,10 @@ async def run_write() -> int:
 
 async def run_check() -> int:
     if not DATAPACKS_EVIDENCE_PATH.is_file() or not TRACES_EVIDENCE_PATH.is_file():
-        print("ERROR: Missing rc3 Meko evidence files. Run seed_meko.py --write first.", file=sys.stderr)
+        print(
+            "ERROR: Missing rc3 Meko evidence files. Run seed_meko.py --write first.",
+            file=sys.stderr,
+        )
         return 1
 
     dp_ev = json.loads(DATAPACKS_EVIDENCE_PATH.read_text(encoding="utf-8"))
@@ -287,7 +313,10 @@ async def run_check() -> int:
     for dec in seed.decisions:
         recomputed = compute_receipt_sha256(prev_sha, dec)
         if dec.receipt.prev_sha256 != prev_sha or dec.receipt.sha256 != recomputed:
-            print(f"ERROR: Seed receipt SHA-256 mismatch at DEC-{dec.decision_no:03d}", file=sys.stderr)
+            print(
+                f"ERROR: Seed receipt SHA-256 mismatch at DEC-{dec.decision_no:03d}",
+                file=sys.stderr,
+            )
             return 1
         prev_sha = dec.receipt.sha256
 
@@ -306,7 +335,9 @@ async def run_check() -> int:
         print("ERROR: MEKO_API_KEY is not set; cannot run live --check.", file=sys.stderr)
         return 1
 
-    bootstrap_conv = str(tr_ev.get("bootstrapConversationId") or dp_ev.get("bootstrapConversationId") or "")
+    bootstrap_conv = str(
+        tr_ev.get("bootstrapConversationId") or dp_ev.get("bootstrapConversationId") or ""
+    )
     if bootstrap_conv:
         client._default_conversation_id = bootstrap_conv
 
@@ -318,7 +349,10 @@ async def run_check() -> int:
     cloud_dp_ids = {str(r.get("datapack_id") or r.get("id") or "") for r in cloud_dps}
     for name, uuid_val in datapacks_map.items():
         if uuid_val not in cloud_dp_ids:
-            print(f"ERROR: Datapack {name} ({uuid_val}) not found in Meko Cloud datapack_list", file=sys.stderr)
+            print(
+                f"ERROR: Datapack {name} ({uuid_val}) not found in Meko Cloud datapack_list",
+                file=sys.stderr,
+            )
             return 1
 
     # 2. Verify all 13 decision conversations via conversation_get.
@@ -332,7 +366,10 @@ async def run_check() -> int:
             datapack_id=rec.get("datapack"),
         )
         if client.fallback_used:
-            print(f"ERROR: conversation_get failed for {rec['decisionId']} ({conv_id}): {client.last_error}", file=sys.stderr)
+            print(
+                f"ERROR: conversation_get failed for {rec['decisionId']} ({conv_id}): {client.last_error}",
+                file=sys.stderr,
+            )
             return 1
         if len(turns) < int(rec.get("hopCount", 1)):
             print(
@@ -367,10 +404,20 @@ async def run_check() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Seed and verify real Meko Cloud datapacks, conversations, and artifacts.")
+    parser = argparse.ArgumentParser(
+        description="Seed and verify real Meko Cloud datapacks, conversations, and artifacts."
+    )
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--write", action="store_true", help="Create datapacks/memories/conversations/artifacts in Meko Cloud")
-    group.add_argument("--check", action="store_true", help="Verify all recorded IDs and receipt hashes against Meko Cloud")
+    group.add_argument(
+        "--write",
+        action="store_true",
+        help="Create datapacks/memories/conversations/artifacts in Meko Cloud",
+    )
+    group.add_argument(
+        "--check",
+        action="store_true",
+        help="Verify all recorded IDs and receipt hashes against Meko Cloud",
+    )
     args = parser.parse_args(argv)
     if args.write:
         return asyncio.run(run_write())

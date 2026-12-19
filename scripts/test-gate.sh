@@ -241,7 +241,9 @@ check "claude guard allows chmod +x .githooks/commit-msg" "$(guard_cmd 'chmod +x
 setup() {
   rm -rf "$W/r"; mkdir -p "$W/r"
   # Never copy attached Claude worktrees (full checkouts under .claude/worktrees/) into the sandbox.
-  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' ./scripts ./.claude ./.agents ./.githooks ./docs ./templates ./.gitignore ./GEMINI.md ./CLAUDE.md) | (cd "$W/r" && tar xf -)
+  local paths=(./scripts ./.claude ./.agents ./.githooks ./docs ./.gitignore ./GEMINI.md ./CLAUDE.md)
+  [ -d "$KIT/templates" ] && paths+=(./templates)
+  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' "${paths[@]}") | (cd "$W/r" && tar xf -)
   rm -rf "$W/r/docs/assets" "$W/r/docs/SPEC.md" "$W/r/docs/GOALS.md" "$W/r/docs/.kickoff-profile" "$W/r/scripts/quickstart.sh" "$W/r/scripts/app"
   cd "$W/r"
 }
@@ -278,16 +280,31 @@ check "pnpm-lock.yaml routes cleanly through pnpm" "$(v)" 0
 setup; echo '{"scripts":{"build":"exit 1","test:smoke":"exit 0"}}' > package.json
 check "full mode runs build" "$(v)" 1
 check "VERIFY_FAST=1 skips build" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 0
+setup; echo '{"scripts":{"lint":"exit 1"}}' > package.json
+check "node lint script failing fails verify.sh" "$(v)" 1
+check "VERIFY_FAST=1 runs node lint script (failing fails)" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+setup; echo '{"scripts":{"lint":"exit 0","format:check":"exit 1"}}' > package.json
+check "node format:check script failing fails verify.sh" "$(v)" 1
+check "VERIFY_FAST=1 runs node format:check script (failing fails)" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+setup; echo '{"scripts":{"lint":"exit 0","format:check":"exit 0"}}' > package.json
+check "node passing lint and format:check passes verify.sh" "$(v)" 0
 setup; mkdir backend; touch backend/requirements.txt; echo 'def f(:' > backend/app.py
 check "python syntax error in backend/ fails" "$(v)" 1
+setup; mkdir backend; touch backend/requirements.txt; printf 'import os\n\nx = 1\n' > backend/app.py
+check "python ruff lint error (unused import) in backend/ fails" "$(v)" 1
+setup; mkdir backend; touch backend/requirements.txt; printf 'x=1+2\n' > backend/app.py
+check "python ruff format error in backend/ fails" "$(v)" 1
+setup; mkdir backend; touch backend/requirements.txt; printf 'x = 1 + 2\n' > backend/app.py
+check "python clean formatted file in backend/ passes ruff checks" "$(v)" 0
+check "VERIFY_FAST=1 passes clean python file with ruff" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 0
 setup; touch requirements.txt; mkdir -p backend/tests; printf 'def test_x():\n    assert False\n' > backend/tests/test_x.py
 check "root python project with failing (or unrunnable) nested tests fails" "$(v)" 1
 PYTEST_BIN="python3"
 [ -x "$KIT/.venv/bin/python" ] && PYTEST_BIN="$KIT/.venv/bin/python"
 if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1; then
   setup; touch requirements.txt; mkdir -p backend/app backend/tests; touch backend/app/__init__.py
-  echo 'def health(): return {"ok": True}' > backend/app/main.py
-  printf 'from app.main import health\n\ndef test_h():\n    assert health()["ok"]\n' > backend/tests/test_smoke.py
+  printf 'def health():\n    return {"ok": True}\n' > backend/app/main.py
+  printf 'from app.main import health\n\n\ndef test_h():\n    assert health()["ok"]\n' > backend/tests/test_smoke.py
   check "pytest: backend/tests can import app from a root project" "$(v)" 0
 else
   echo "SKIP  pytest not installed: nested-import pass case (CI runs it)"
@@ -302,12 +319,12 @@ check "root tests/ run in frontend/ + backend/ split (failing test fails)" "$(v)
 if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1; then
   PYDIR="$(dirname "$PYTEST_BIN")"
   setup; mkdir -p backend/app backend/tests tests; touch backend/requirements.txt backend/app/__init__.py
-  echo 'def health(): return {"ok": True}' > backend/app/main.py
-  printf 'from app.main import health\n\ndef test_contract():\n    assert health()["ok"]\n' > tests/test_contract.py
+  printf 'def health():\n    return {"ok": True}\n' > backend/app/main.py
+  printf 'from app.main import health\n\n\ndef test_contract():\n    assert health()["ok"]\n' > tests/test_contract.py
   check "pytest: root tests/ import backend app without a root manifest" "$(PATH="$PYDIR:$PATH" v)" 0
-  setup; printf '[tool.ruff]\nline-length = 100\n' > pyproject.toml
+  setup; printf '[tool.ruff]\ntarget-version = "py312"\n' > pyproject.toml
   mkdir -p backend/tests tests; touch backend/requirements.txt
-  printf 'import pathlib\n\ndef test_once():\n    with open(pathlib.Path(__file__).parent / "runs.log", "a") as f:\n        f.write("x\\n")\n' > backend/tests/test_once.py
+  printf 'import pathlib\n\n\ndef test_once():\n    with open(pathlib.Path(__file__).parent / "runs.log", "a") as f:\n        f.write("x\\n")\n' > backend/tests/test_once.py
   printf 'def test_root():\n    assert True\n' > tests/test_root.py
   PATH="$PYDIR:$PATH" v >/dev/null
   check "pytest: root tool-only pyproject does not re-run backend/tests" "$(wc -l < backend/tests/runs.log | tr -d ' ')" 1
@@ -367,7 +384,12 @@ check "VERIFY_FAST=1 passes when HANDOFF.md >80 lines with all sections intact" 
 grep -q "WARNING: docs/HANDOFF.md has" "$W/hwarn"; check "VERIFY_FAST=1 warns when HANDOFF.md >80 lines" "$?" 0
 
 # VERIFY_SUBMIT=1 pre-submit checks
-setup; cp templates/README-TEMPLATE.md README.md
+setup
+if [ -f templates/README-TEMPLATE.md ]; then
+  cp templates/README-TEMPLATE.md README.md
+else
+  printf '# [Project Name]\n\n[One-line pitch]\n' > README.md
+fi
 check "VERIFY_SUBMIT=1 fails on unfilled README-TEMPLATE" "$(VERIFY_SUBMIT=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
 setup; printf '# PulseGuard\n\n![Hero](docs/assets/01-hero.png)\n' > README.md
 check "VERIFY_SUBMIT=1 fails on missing local screenshot" "$(VERIFY_SUBMIT=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
@@ -403,12 +425,16 @@ check "parity scan catches import.meta.env.VITE_* in .svelte and allowlists DEV"
 grep -q "scripts/quickstart.sh is missing" "$W/ewarn2"; check "VERIFY_SUBMIT=1 warns when scripts/quickstart.sh is missing" "$?" 0
 
 # VERIFY_SUBMIT=1 catches every README-TEMPLATE placeholder, not only the original 8 tokens
-for prof in web-live-url deck-video-repo cli notebook; do
-  setup; KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --deliverable "$prof" >/dev/null 2>&1
-  sed -i -e '1d' -e 's/\[\(Project Name\|URL\|YouTube URL\|repo URL\|Sponsor\|TBD\|Model used at runtime\|Names and roles\)\]/Filled/g' README.md
-  echo "MIT License" > LICENSE; mkdir -p docs/assets; printf 'PNGDATA' > docs/assets/01-hero.png  # only placeholders may fail it
-  check "VERIFY_SUBMIT=1 fails on half-filled $prof README" "$(VERIFY_SUBMIT=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
-done
+if [ -d "$KIT/templates" ]; then
+  for prof in web-live-url deck-video-repo cli notebook; do
+    setup; KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --deliverable "$prof" >/dev/null 2>&1
+    sed -i -e '1d' -e 's/\[\(Project Name\|URL\|YouTube URL\|repo URL\|Sponsor\|TBD\|Model used at runtime\|Names and roles\)\]/Filled/g' README.md
+    echo "MIT License" > LICENSE; mkdir -p docs/assets; printf 'PNGDATA' > docs/assets/01-hero.png  # only placeholders may fail it
+    check "VERIFY_SUBMIT=1 fails on half-filled $prof README" "$(VERIFY_SUBMIT=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+  done
+else
+  echo "SKIP  half-filled README-TEMPLATE placeholder checks (templates/ already removed by cleanup-for-submit.sh)"
+fi
 setup; mkdir -p docs/assets; printf 'PNGDATA' > docs/assets/01-hero.png
 cat > README.md <<'MD'
 # PulseGuard
@@ -462,6 +488,8 @@ grep -q 'UserPromptSubmit' "$KIT/.claude/settings.json"; check ".claude/settings
 grep -q 'Read(\*\*/bun.lock)' "$KIT/.claude/settings.json"; check ".claude/settings.json denies reading bun.lock" "$?" 0
 grep -q 'bun install --frozen-lockfile' "$KIT/.github/workflows/verify.yml" && grep -q 'uv pip install --quiet pytest' "$KIT/.github/workflows/verify.yml"
 check "verify.yml installs bun lockfiles and pytest into the uv venv" "$?" 0
+grep -q 'uv pip install --quiet pytest ruff' "$KIT/.github/workflows/verify.yml" && grep -q 'python -m pip install --quiet pytest ruff' "$KIT/.github/workflows/verify.yml"
+check "verify.yml installs ruff alongside pytest" "$?" 0
 
 # Diff-aware Stop hooks + hash-based turn-start snapshot (Claude + Antigravity + linked worktree)
 setup; git init -q .; echo '{"scripts":{"typecheck":"exit 1"}}' > package.json
@@ -567,6 +595,7 @@ echo '# note' >> docs/HANDOFF.md; git add docs/HANDOFF.md
 FREEZE_STRICT=1 git -c user.email=gate@test -c user.name=gate commit -qm "docs update" >/dev/null 2>&1
 check "commit-msg allows docs-only commit under FREEZE_STRICT=1 without P0:" "$?" 0
 
+if [ -d "$KIT/templates" ]; then
 setup
 KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1; check "kickoff.sh exits 0" "$?" 0
 check "kickoff.sh sets core.hooksPath=.githooks" "$(git config core.hooksPath)" ".githooks"
@@ -644,6 +673,9 @@ bash scripts/cleanup-for-submit.sh --apply >/dev/null 2>&1
 check "cleanup-for-submit.sh --apply exits 0" "$?" 0
 [ ! -d templates ]; check "cleanup-for-submit.sh --apply removes templates/ when SPEC/GOALS/README exist" "$?" 0
 git add -A && git -c user.email=gate@test -c user.name=gate commit -qm "remove templates" >/dev/null 2>&1
+else
+echo "SKIP  kickoff.sh and templates/ cleanup assertions (templates/ already removed by cleanup-for-submit.sh)"
+fi
 
 setup; git init -q .; mkdir -p templates; touch templates/SPEC-TEMPLATE.md
 git add -A && git -c user.email=gate@test -c user.name=gate commit -qm "init" >/dev/null 2>&1

@@ -45,8 +45,20 @@ def evaluate_beliefs(
         item = raw if isinstance(raw, BeliefItem) else BeliefItem.model_validate(raw)
         cap = TRUST_CAPS.get(item.source, 0.45)
         capped_trust = round(min(float(item.trust), cap), 4)
-        val = cap_usd if (cap_usd is not None and item.key == "cfo_spend_cap_usd" and item.source == "verified_sql") else item.value
-        normalized.append(BeliefItem(key=item.key, value=val, source=item.source, trust=capped_trust, status="ACTIVE"))
+        val = (
+            cap_usd
+            if (
+                cap_usd is not None
+                and item.key == "cfo_spend_cap_usd"
+                and item.source == "verified_sql"
+            )
+            else item.value
+        )
+        normalized.append(
+            BeliefItem(
+                key=item.key, value=val, source=item.source, trust=capped_trust, status="ACTIVE"
+            )
+        )
 
     by_key: dict[str, list[BeliefItem]] = defaultdict(list)
     for item in normalized:
@@ -99,7 +111,9 @@ def evaluate_beliefs(
         if st == "QUARANTINED" and item.source != "untrusted_rfp":
             st = "CONTESTED"
         updated.append(
-            BeliefItem(key=item.key, value=item.value, source=item.source, trust=item.trust, status=st)  # type: ignore[arg-type]
+            BeliefItem(
+                key=item.key, value=item.value, source=item.source, trust=item.trust, status=st
+            )  # type: ignore[arg-type]
         )
 
     contested = any(b.status == "CONTESTED" for b in updated)
@@ -139,8 +153,7 @@ def evaluate_beliefs_sql(
         rows = cur.fetchall()
 
     items = [
-        BeliefItem(key=r[0], value=r[1], source=r[2], trust=float(r[3]), status=r[4])
-        for r in rows
+        BeliefItem(key=r[0], value=r[1], source=r[2], trust=float(r[3]), status=r[4]) for r in rows
     ]
     res = evaluate_beliefs(items, cap_usd=cap_usd)
 

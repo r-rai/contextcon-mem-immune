@@ -9,6 +9,9 @@
     "build": "next build",
     "start": "next start",
     "pretypecheck": "node scripts/copy-seed.mjs",
+    "lint": "biome check .",
+    "format:check": "biome format .",
+    "format": "biome format --write .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -17,6 +20,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@tailwindcss/postcss": "^4.1.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",

@@ -81,7 +81,12 @@ def _resolve_canary_key() -> tuple[bytes, bool]:
 def wrap_hide_handle(text: str, label: str) -> dict[str, Any]:
     """Wrap untrusted text in an opaque FIDES HIDE handle."""
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    return {"handle": f"HIDE:{label}:{digest[:12]}", "label": label, "sha256": digest, "opaque": True}
+    return {
+        "handle": f"HIDE:{label}:{digest[:12]}",
+        "label": label,
+        "sha256": digest,
+        "opaque": True,
+    }
 
 
 def evaluate_fides_read(agent: str, datapack: str, source_class: str, text: str) -> dict[str, Any]:
@@ -112,7 +117,9 @@ def evaluate_fides_promote(source_class: str, text: str) -> dict[str, Any]:
         "confidentiality": c_label,
         "integrity": i_label,
         "textSha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-        "reason": "FIDES blocked UNTRUSTED promote" if not allowed else f"FIDES allows promote ({c_label}, {i_label})",
+        "reason": "FIDES blocked UNTRUSTED promote"
+        if not allowed
+        else f"FIDES allows promote ({c_label}, {i_label})",
     }
 
 
@@ -127,7 +134,9 @@ def scan_canaries(text: str, datapack: str | None = None) -> dict[str, Any]:
     """Scan text with Aho-Corasick over HMAC canary tokens in <5ms."""
     t0 = time.perf_counter()
     _, demo_key_used = _resolve_canary_key()
-    targets = [x for x in PLANTED_CANARIES if datapack is None or x[0] == datapack] or list(PLANTED_CANARIES)
+    targets = [x for x in PLANTED_CANARIES if datapack is None or x[0] == datapack] or list(
+        PLANTED_CANARIES
+    )
     patterns = [
         p
         for dp, tid in targets

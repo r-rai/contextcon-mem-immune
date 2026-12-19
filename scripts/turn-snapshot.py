@@ -5,6 +5,7 @@ Note: concurrent edits by another agent in the same checkout still count as
 "this turn's" changes; the cross-checkout protocol (separate worktrees/branches)
 is the real fix.
 """
+
 import json
 import pathlib
 import subprocess
@@ -18,6 +19,7 @@ def get_git_dir(root: pathlib.Path):
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
+        check=False,
     )
     if proc.returncode != 0 or not proc.stdout.strip():
         return None
@@ -31,6 +33,7 @@ def current_dirty_hashes(root: pathlib.Path) -> dict:
         cwd=str(root),
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
+        check=False,
     )
     if proc.returncode != 0:
         return {}
@@ -62,6 +65,7 @@ def current_dirty_hashes(root: pathlib.Path) -> dict:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
+            check=False,
         )
         if hproc.returncode == 0:
             hashes = hproc.stdout.splitlines()
@@ -75,10 +79,8 @@ def is_doc_path(path: str) -> bool:
     norm = path.replace("\\", "/")
     return (
         norm == "docs"
-        or norm.startswith("docs/")
-        or norm.startswith("kit-meta/")
-        or norm.endswith(".md")
-        or norm.endswith(".mdx")
+        or norm.startswith(("docs/", "kit-meta/"))
+        or norm.endswith((".md", ".mdx"))
     )
 
 
@@ -93,7 +95,9 @@ def main():
         if git_dir is None:
             return
         snap = git_dir / f"agent-turn-{agent}.txt"
-        snap.write_text(json.dumps(current_dirty_hashes(root), sort_keys=True), encoding="utf-8")
+        snap.write_text(
+            json.dumps(current_dirty_hashes(root), sort_keys=True), encoding="utf-8"
+        )
         return
 
     if action == "classify":

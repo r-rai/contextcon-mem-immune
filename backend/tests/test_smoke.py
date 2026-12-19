@@ -212,7 +212,9 @@ def test_meko_client_replay_all_ten_methods() -> None:
         seeded_turns = await meko.conversation_get("conv-dec-010")
         assert len(seeded_turns) == 4
 
-        art_id = await meko.artifact_put('{"decisionNo":10}', "receipt-10.json", {"kind": "receipt"})
+        art_id = await meko.artifact_put(
+            '{"decisionNo":10}', "receipt-10.json", {"kind": "receipt"}
+        )
         assert art_id.startswith("art-")
         await meko.track_token_usage(120, 40, "MiniMax-M2.5")
         assert meko.fallback_used is True
@@ -437,7 +439,12 @@ def test_mcp_proxy_stub_endpoints() -> None:
 def test_step1a_engine_stubs_smoke() -> None:
     assert TRUST_CAPS["verified_sql"] == 0.95
     assert wrap_hide_handle("untrusted text", "untrusted_rfp")["opaque"] is True
-    assert evaluate_fides_read("vendor_scout", "dp-eu-vendor-intake", "untrusted_rfp", "hi")["hideRequired"] is True
+    assert (
+        evaluate_fides_read("vendor_scout", "dp-eu-vendor-intake", "untrusted_rfp", "hi")[
+            "hideRequired"
+        ]
+        is True
+    )
     assert evaluate_fides_promote("untrusted_rfp", "hi")["allowed"] is False
 
     tok = generate_canary_token("dp-us-finance-limits", "canary-fin-01")

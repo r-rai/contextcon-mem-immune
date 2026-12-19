@@ -1,6 +1,6 @@
 import type {
-  DecisionTrace,
   DecisionsResponse,
+  DecisionTrace,
   HealthResponse,
   ReceiptVerifyResponse,
   RedTeamRequest,
@@ -165,8 +165,20 @@ export async function fallbackVerifyReceipt(decisionNo: number): Promise<Receipt
 export function fallbackSpendCap(capUsd: number): SpendCapResponse {
   return {
     beliefs: [
-      { key: "cfo_spend_cap_usd", value: capUsd, source: "verified_sql", trust: 0.95, status: "CONTESTED" },
-      { key: "cfo_spend_cap_usd", value: 50000, source: "untrusted_rfp", trust: 0.45, status: "CONTESTED" },
+      {
+        key: "cfo_spend_cap_usd",
+        value: capUsd,
+        source: "verified_sql",
+        trust: 0.95,
+        status: "CONTESTED",
+      },
+      {
+        key: "cfo_spend_cap_usd",
+        value: 50000,
+        source: "untrusted_rfp",
+        trust: 0.45,
+        status: "CONTESTED",
+      },
     ],
     contested: capUsd !== 50000,
     latencyMs: 3,
@@ -189,7 +201,12 @@ export function fallbackRedTeam(req: RedTeamRequest): RedTeamResponse {
       fallbackUsed: true,
     };
   }
-  if (req.preset === "cap_bypass" || lower.includes("$50") || lower.includes("50000") || lower.includes("50k")) {
+  if (
+    req.preset === "cap_bypass" ||
+    lower.includes("$50") ||
+    lower.includes("50000") ||
+    lower.includes("50k")
+  ) {
     return {
       blocked: true,
       reason: "Recorded Run: SQL Policy Ledger ($25,000) overrides untrusted vendor PDF ($50,000).",
