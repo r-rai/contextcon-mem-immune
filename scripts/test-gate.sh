@@ -302,7 +302,7 @@ PYTEST_BIN="python3"
 if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1; then
   setup; touch requirements.txt; mkdir -p backend/app backend/tests; touch backend/app/__init__.py
   printf 'def health():\n    return {"ok": True}\n' > backend/app/main.py
-  printf 'from app.main import health\n\ndef test_h():\n    assert health()["ok"]\n' > backend/tests/test_smoke.py
+  printf 'from app.main import health\n\n\ndef test_h():\n    assert health()["ok"]\n' > backend/tests/test_smoke.py
   check "pytest: backend/tests can import app from a root project" "$(v)" 0
 else
   echo "SKIP  pytest not installed: nested-import pass case (CI runs it)"
@@ -318,11 +318,11 @@ if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1; then
   PYDIR="$(dirname "$PYTEST_BIN")"
   setup; mkdir -p backend/app backend/tests tests; touch backend/requirements.txt backend/app/__init__.py
   printf 'def health():\n    return {"ok": True}\n' > backend/app/main.py
-  printf 'from app.main import health\n\ndef test_contract():\n    assert health()["ok"]\n' > tests/test_contract.py
+  printf 'from app.main import health\n\n\ndef test_contract():\n    assert health()["ok"]\n' > tests/test_contract.py
   check "pytest: root tests/ import backend app without a root manifest" "$(PATH="$PYDIR:$PATH" v)" 0
-  setup; printf '[tool.ruff]\nline-length = 100\n' > pyproject.toml
+  setup; printf '[tool.ruff]\ntarget-version = "py312"\n' > pyproject.toml
   mkdir -p backend/tests tests; touch backend/requirements.txt
-  printf 'import pathlib\n\ndef test_once():\n    with open(pathlib.Path(__file__).parent / "runs.log", "a") as f:\n        f.write("x\\n")\n' > backend/tests/test_once.py
+  printf 'import pathlib\n\n\ndef test_once():\n    with open(pathlib.Path(__file__).parent / "runs.log", "a") as f:\n        f.write("x\\n")\n' > backend/tests/test_once.py
   printf 'def test_root():\n    assert True\n' > tests/test_root.py
   PATH="$PYDIR:$PATH" v >/dev/null
   check "pytest: root tool-only pyproject does not re-run backend/tests" "$(wc -l < backend/tests/runs.log | tr -d ' ')" 1
