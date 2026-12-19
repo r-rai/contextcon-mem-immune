@@ -1,6 +1,7 @@
 services:
   yb:
-    image: yugabytedb/yugabyte:latest
+    # Pinned to the digest of the image the rc-3 parity tests ran against (2026.1.3.2).
+    image: yugabytedb/yugabyte@sha256:cd4baeb187e5578afc2fc61b8357042e0f541401bb88c189ea3bb0e89720e2b4
     container_name: mem-immune-yb
     command: ["bin/yugabyted", "start", "--background=false"]
     mem_limit: 2.5g
@@ -27,7 +28,7 @@ services:
       YB_PORT: "5433"
       YB_DB: yugabyte
       YB_USER: yugabyte
-      YB_PASSWORD: ${YB_PASSWORD:-memimmune_local_yb_pass}
+      YB_PASSWORD: ${YB_PASSWORD:?set YB_PASSWORD in deploy/.env}
     command: ["python", "/app/deploy/init_db.py"]
     depends_on:
       yb:
@@ -47,7 +48,8 @@ services:
         required: false
     environment:
       MEKO_MODE: ${MEKO_MODE:-cloud}
-      DATABASE_URL: postgresql://yugabyte:${YB_PASSWORD:-memimmune_local_yb_pass}@yb:5433/yugabyte
+      DATABASE_URL: postgresql://yugabyte:${YB_PASSWORD:?set YB_PASSWORD in deploy/.env}@yb:5433/yugabyte
+      MCP_PROXY_TOKEN: ${MCP_PROXY_TOKEN:?set MCP_PROXY_TOKEN in deploy/.env}
       MEKO_DATAPACK_MAP_FILE: /app/docs/evidence/rc3-meko-datapacks.json
       PROMOTION_MODE: ${PROMOTION_MODE:-maintainer_signoff}
       EXTERNAL_TIMEOUT_MS: ${EXTERNAL_TIMEOUT_MS:-10000}
