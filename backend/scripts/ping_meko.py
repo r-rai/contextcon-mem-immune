@@ -17,6 +17,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import time
 import uuid
 from datetime import datetime, timezone
@@ -27,191 +28,31 @@ import httpx
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]
+BACKEND_DIR = ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.mcp_http import McpHttpTransport, resolve_local_token  # noqa: E402
+
 DEFAULT_OUTPUT = ROOT / "docs" / "evidence" / "cp2-e5-crossuser.json"
 MAIN_ENV_PATH = Path("/home/ravi/hackathons/contextcon-mem-immune/.env")
 
 
-def _extract_mcp_json(resp: httpx.Response) -> dict[str, Any]:
-    """Parse JSON-RPC payload from application/json or text/event-stream response."""
-    ctype = (resp.headers.get("content-type") or "").lower()
-    raw_text = resp.text
-    if "text/event-stream" in ctype:
-        last_obj: dict[str, Any] | None = None
-        for line in raw_text.splitlines():
-            line = line.strip()
-            if not line.startswith("data:"):
-                continue
-            payload_str = line[5:].strip()
-            if not payload_str or payload_str == "[DONE]":
-                continue
-            try:
-                parsed = json.loads(payload_str)
-                if isinstance(parsed, dict):
-                    last_obj = parsed
-            except json.JSONDecodeError:
-                continue
-        if last_obj is None:
-            raise ValueError(f"Empty SSE response (status {resp.status_code})")
-        return last_obj
-    parsed = resp.json()
-    if not isinstance(parsed, dict):
-        raise ValueError(f"Unexpected JSON-RPC response type: {type(parsed).__name__}")
-    return parsed
-
-
-def _unwrap_tool_result(rpc_payload: dict[str, Any]) -> tuple[bool, Any, str | None]:
-    """Return (ok, parsed_content, error_message) from a JSON-RPC tools/call response."""
-    if "error" in rpc_payload and rpc_payload["error"]:
-        err = rpc_payload["error"]
-        msg = err.get("message") if isinstance(err, dict) else str(err)
-        return False, err, msg
-
-    result = rpc_payload.get("result")
-    if not isinstance(result, dict):
-        return False, result, "Missing result object"
-
-    is_error = bool(result.get("isError"))
-    sc = result.get("structuredContent")
-    if sc is not None:
-        if isinstance(sc, dict) and set(sc.keys()) == {"result"} and isinstance(sc["result"], str):
-            try:
-                sc = json.loads(sc["result"])
-            except json.JSONDecodeError:
-                pass
-        if is_error:
-            err_msg = sc.get("detail") or sc.get("error") or json.dumps(sc) if isinstance(sc, dict) else str(sc)
-            return False, sc, str(err_msg)
-        if isinstance(sc, dict) and ("error" in sc and sc["error"]) and "results" not in sc:
-            return False, sc, str(sc.get("detail") or sc.get("error"))
-        return True, sc, None
-
-    content = result.get("content")
-    if isinstance(content, list):
-        texts: list[str] = []
-        for item in content:
-            if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
-                texts.append(item["text"])
-        joined = "\n".join(texts).strip()
-        if joined:
-            try:
-                parsed = json.loads(joined)
-            except json.JSONDecodeError:
-                parsed = joined
-            if is_error:
-                err_msg = (
-                    parsed.get("detail") or parsed.get("error") or parsed.get("message") or joined
-                    if isinstance(parsed, dict)
-                    else joined
-                )
-                return False, parsed, str(err_msg)
-            if isinstance(parsed, dict) and ("error" in parsed and parsed["error"]) and "results" not in parsed:
-                return False, parsed, str(parsed.get("detail") or parsed.get("error"))
-            return True, parsed, None
-
-    if is_error:
-        return False, result, "MCP tool returned isError=true"
-    return True, result, None
-
-
-def _schema_accepts_object(prop_schema: Any) -> bool:
-    if not isinstance(prop_schema, dict):
-        return False
-    if prop_schema.get("type") == "object":
-        return True
-    for variant in prop_schema.get("anyOf", []):
-        if isinstance(variant, dict) and variant.get("type") == "object":
-            return True
-    return False
-
-
-class McpHttpClient:
-    """Minimal async Streamable HTTP MCP client without `scope`."""
-
-    def __init__(self, url: str, token: str | None, timeout_s: float = 10.0) -> None:
-        self.url = url
-        self.token = token
-        self.timeout_s = timeout_s
-        self.session_id: str | None = None
-        self._req_id = 0
-        self.tool_schemas: dict[str, dict[str, Any]] = {}
-
-    def _headers(self) -> dict[str, str]:
-        h = {
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-        }
-        if self.token:
-            h["Authorization"] = f"Bearer {self.token}"
-        if self.session_id:
-            h["Mcp-Session-Id"] = self.session_id
-        return h
-
-    async def _rpc(
-        self, client: httpx.AsyncClient, method: str, params: dict[str, Any] | None = None, notify: bool = False
-    ) -> dict[str, Any]:
-        body: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
-        if not notify:
-            self._req_id += 1
-            body["id"] = self._req_id
-        if params is not None:
-            body["params"] = params
-
-        resp = await client.post(self.url, headers=self._headers(), json=body, timeout=self.timeout_s)
-        sid = resp.headers.get("mcp-session-id") or resp.headers.get("Mcp-Session-Id")
-        if sid:
-            self.session_id = sid
-        if notify:
-            return {"status": resp.status_code}
-        if resp.status_code >= 400:
-            raise RuntimeError(f"HTTP {resp.status_code} on {method}: {resp.text[:240]}")
-        return _extract_mcp_json(resp)
-
-    async def initialize(self, client: httpx.AsyncClient) -> list[str]:
-        await self._rpc(
-            client,
-            "initialize",
-            {
-                "protocolVersion": "2025-03-26",
-                "capabilities": {},
-                "clientInfo": {"name": "mem-immune-cp1-ping", "version": "0.1.0"},
-            },
-        )
-        await self._rpc(client, "notifications/initialized", notify=True)
-        tools_rpc = await self._rpc(client, "tools/list", {})
-        tools = (tools_rpc.get("result") or {}).get("tools") or []
-        names: list[str] = []
-        for t in tools:
-            if not isinstance(t, dict) or "name" not in t:
-                continue
-            name = str(t["name"])
-            names.append(name)
-            schema = t.get("inputSchema") or {}
-            props = schema.get("properties") if isinstance(schema, dict) else {}
-            if isinstance(props, dict):
-                self.tool_schemas[name] = props
-        return names
-
-    async def call_tool(
-        self, client: httpx.AsyncClient, name: str, arguments: dict[str, Any]
-    ) -> tuple[bool, Any, int, str | None]:
-        # Never send `scope`; serialize dict metadata to JSON string when schema expects string.
-        clean_args = {k: v for k, v in arguments.items() if k != "scope" and v is not None}
-        props = self.tool_schemas.get(name) or {}
-        if props:
-            clean_args = {k: v for k, v in clean_args.items() if k in props}
-        if "metadata" in clean_args and isinstance(clean_args["metadata"], dict):
-            if not _schema_accepts_object(props.get("metadata")):
-                clean_args["metadata"] = json.dumps(clean_args["metadata"])
-
-        t0 = time.perf_counter()
-        try:
-            rpc = await self._rpc(client, "tools/call", {"name": name, "arguments": clean_args})
-            latency_ms = int(round((time.perf_counter() - t0) * 1000))
-            ok, payload, err = _unwrap_tool_result(rpc)
-            return ok, payload, latency_ms, err
-        except Exception as exc:
-            latency_ms = int(round((time.perf_counter() - t0) * 1000))
-            return False, None, latency_ms, str(exc)[:300]
+async def _call_tool_timed(
+    transport: McpHttpTransport,
+    client: httpx.AsyncClient,
+    name: str,
+    arguments: dict[str, Any],
+) -> tuple[bool, Any, int, str | None]:
+    """Invoke an MCP tool via shared transport and return (ok, payload, latency_ms, err)."""
+    t0 = time.perf_counter()
+    try:
+        payload = await transport.call_tool(client, name, arguments, ensure_init=False)
+        latency_ms = int(round((time.perf_counter() - t0) * 1000))
+        return True, payload, latency_ms, None
+    except Exception as exc:
+        latency_ms = int(round((time.perf_counter() - t0) * 1000))
+        return False, None, latency_ms, str(exc)[:300]
 
 
 def _contains_token(payload: Any, token: str, memory_id: str | None) -> bool:
@@ -257,11 +98,6 @@ def _extract_memory_id(add_payload: Any) -> str | None:
     return None
 
 
-def _resolve_local_token() -> str | None:
-    tok = os.getenv("MEKO_LOCAL_TOKEN", "").strip()
-    return tok or None
-
-
 async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
     captured_at = datetime.now(timezone.utc).isoformat()
     if mode == "cloud":
@@ -284,7 +120,7 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
     else:
         base_local = os.getenv("MEKO_LOCAL_URL", "http://127.0.0.1:7777").strip().rstrip("/")
         url = base_local if base_local.endswith("/mcp") else f"{base_local}/mcp"
-        token_a = _resolve_local_token() or ""
+        token_a = resolve_local_token()
         token_b = token_a
         distinct_tokens = False
         identity_mode = "distinct_agent_id_shared_local_token"
@@ -293,14 +129,26 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
     memory_text = f"{ping_token}: Never waive SOC2 Type II verification for EU Tier-2 AI vendors."
     steps: dict[str, Any] = {}
 
-    client_a = McpHttpClient(url=url, token=token_a or None, timeout_s=timeout_s)
-    client_b = McpHttpClient(url=url, token=token_b or None, timeout_s=timeout_s)
+    client_a = McpHttpTransport(
+        url=url,
+        token=token_a or None,
+        timeout_s=timeout_s,
+        client_info={"name": "mem-immune-cp1-ping", "version": "0.1.0"},
+        force_json_metadata=(mode == "cloud"),
+    )
+    client_b = McpHttpTransport(
+        url=url,
+        token=token_b or None,
+        timeout_s=timeout_s,
+        client_info={"name": "mem-immune-cp1-ping", "version": "0.1.0"},
+        force_json_metadata=(mode == "cloud"),
+    )
 
     async with httpx.AsyncClient() as http:
         t_init = time.perf_counter()
         try:
-            tools_a = await client_a.initialize(http)
-            await client_b.initialize(http)
+            tools_a = await client_a.ensure_initialized(http)
+            await client_b.ensure_initialized(http)
             steps["initialize"] = {
                 "ok": True,
                 "latencyMs": int(round((time.perf_counter() - t_init) * 1000)),
@@ -317,7 +165,8 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
             }
 
         # 1. Create Conversation A first (Meko Cloud requires conversation_id on datapack_list/create)
-        ok_ca, ca_payload, ms_ca, err_ca = await client_a.call_tool(
+        ok_ca, ca_payload, ms_ca, err_ca = await _call_tool_timed(
+            client_a,
             http,
             "conversation_create",
             {
@@ -339,13 +188,14 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
             }
 
         # 2. Resolve or create a datapack
-        ok_dp, dp_payload, ms_dp, err_dp = await client_a.call_tool(
-            http, "datapack_list", {"conversation_id": conv_a, "limit": 10}
+        ok_dp, dp_payload, ms_dp, err_dp = await _call_tool_timed(
+            client_a, http, "datapack_list", {"conversation_id": conv_a, "limit": 10}
         )
         dp_id = _extract_datapack_id(dp_payload) if ok_dp else None
         steps["datapack_list"] = {"ok": ok_dp, "latencyMs": ms_dp, "datapackId": dp_id, "error": err_dp}
         if not dp_id:
-            ok_cr, cr_payload, ms_cr, err_cr = await client_a.call_tool(
+            ok_cr, cr_payload, ms_cr, err_cr = await _call_tool_timed(
+                client_a,
                 http,
                 "datapack_create",
                 {
@@ -359,7 +209,8 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
             steps["datapack_create"] = {"ok": ok_cr, "latencyMs": ms_cr, "datapackId": dp_id, "error": err_cr}
 
         # 3. Conversation B in the same datapack (plus check B's datapack_list for shared datapacks)
-        ok_cb, cb_payload, ms_cb, err_cb = await client_b.call_tool(
+        ok_cb, cb_payload, ms_cb, err_cb = await _call_tool_timed(
+            client_b,
             http,
             "conversation_create",
             {
@@ -371,7 +222,8 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
         )
         conv_b = cb_payload.get("id") if (ok_cb and isinstance(cb_payload, dict)) else None
         if not conv_b:
-            ok_cb2, cb_payload2, ms_cb2, err_cb2 = await client_b.call_tool(
+            ok_cb2, cb_payload2, ms_cb2, err_cb2 = await _call_tool_timed(
+                client_b,
                 http,
                 "conversation_create",
                 {
@@ -389,8 +241,8 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
         steps["conversation_create_b"] = {"ok": ok_cb and bool(conv_b), "latencyMs": ms_cb, "error": err_cb}
         b_shared_dp = None
         if conv_b:
-            ok_bdp, bdp_payload, ms_bdp, err_bdp = await client_b.call_tool(
-                http, "datapack_list", {"conversation_id": conv_b, "limit": 10}
+            ok_bdp, bdp_payload, ms_bdp, err_bdp = await _call_tool_timed(
+                client_b, http, "datapack_list", {"conversation_id": conv_b, "limit": 10}
             )
             b_shared_dp = _extract_datapack_id(bdp_payload) if ok_bdp else None
             steps["datapack_list_b"] = {
@@ -402,7 +254,8 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
             }
 
         # 4. Agent A memory_add
-        ok_add, add_payload, ms_add, err_add = await client_a.call_tool(
+        ok_add, add_payload, ms_add, err_add = await _call_tool_timed(
+            client_a,
             http,
             "memory_add",
             {
@@ -421,7 +274,8 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
 
         # 5. Agent A memory_promote
         if mem_id:
-            ok_prom, prom_payload, ms_prom, err_prom = await client_a.call_tool(
+            ok_prom, prom_payload, ms_prom, err_prom = await _call_tool_timed(
+                client_a,
                 http,
                 "memory_promote",
                 {
@@ -479,7 +333,7 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
                 },
             ),
         ]:
-            ok_r, payload_r, ms_r, err_r = await client_b.call_tool(http, tool_name, args)
+            ok_r, payload_r, ms_r, err_r = await _call_tool_timed(client_b, http, tool_name, args)
             found = bool(ok_r and _contains_token(payload_r, ping_token, mem_id))
             key_label = "memory_get_all_promoted" if tool_name == "memory_get_all" else tool_name
             recall[key_label] = {"ok": ok_r, "found": found, "latencyMs": ms_r, "error": err_r}

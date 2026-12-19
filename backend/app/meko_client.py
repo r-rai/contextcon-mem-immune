@@ -14,104 +14,11 @@ from typing import Any
 
 import httpx
 
+from app.mcp_http import McpHttpTransport, resolve_local_token
 from app.schemas import DecisionTrace, RunLabel, SeedData
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SEED_PATH = ROOT / "seed" / "demo-data.json"
-
-
-def _extract_mcp_json(resp: httpx.Response) -> dict[str, Any]:
-    """Parse JSON-RPC payload from application/json or text/event-stream response."""
-    ctype = (resp.headers.get("content-type") or "").lower()
-    raw_text = resp.text
-    if "text/event-stream" in ctype:
-        last_obj: dict[str, Any] | None = None
-        for line in raw_text.splitlines():
-            stripped = line.strip()
-            if not stripped.startswith("data:"):
-                continue
-            payload_str = stripped[5:].strip()
-            if not payload_str or payload_str == "[DONE]":
-                continue
-            try:
-                parsed = json.loads(payload_str)
-                if isinstance(parsed, dict):
-                    last_obj = parsed
-            except json.JSONDecodeError:
-                continue
-        if last_obj is None:
-            raise ValueError(f"Empty SSE response (status {resp.status_code})")
-        return last_obj
-    parsed = resp.json()
-    if not isinstance(parsed, dict):
-        raise ValueError(f"Unexpected JSON-RPC response type: {type(parsed).__name__}")
-    return parsed
-
-
-def _unwrap_tool_result(rpc_payload: dict[str, Any]) -> Any:
-    """Extract tool payload from a JSON-RPC tools/call response or raise RuntimeError."""
-    if rpc_payload.get("error"):
-        err = rpc_payload["error"]
-        msg = err.get("message") if isinstance(err, dict) else str(err)
-        raise RuntimeError(f"MCP error: {msg}")
-
-    result = rpc_payload.get("result")
-    if not isinstance(result, dict):
-        raise RuntimeError("Missing MCP result object")
-
-    is_error = bool(result.get("isError"))
-    sc = result.get("structuredContent")
-    if sc is not None:
-        if isinstance(sc, dict) and set(sc.keys()) == {"result"} and isinstance(sc["result"], str):
-            try:
-                sc = json.loads(sc["result"])
-            except json.JSONDecodeError:
-                pass
-        if is_error:
-            err_msg = sc.get("detail") or sc.get("error") or json.dumps(sc) if isinstance(sc, dict) else str(sc)
-            raise RuntimeError(str(err_msg))
-        if isinstance(sc, dict) and sc.get("error") and "results" not in sc:
-            raise RuntimeError(str(sc.get("detail") or sc.get("error")))
-        return sc
-
-    content = result.get("content")
-    if isinstance(content, list):
-        texts = [
-            item["text"]
-            for item in content
-            if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)
-        ]
-        joined = "\n".join(texts).strip()
-        if joined:
-            try:
-                parsed = json.loads(joined)
-            except json.JSONDecodeError:
-                parsed = joined
-            if is_error:
-                err_msg = (
-                    parsed.get("detail") or parsed.get("error") or parsed.get("message") or joined
-                    if isinstance(parsed, dict)
-                    else joined
-                )
-                raise RuntimeError(str(err_msg))
-            if isinstance(parsed, dict) and parsed.get("error") and "results" not in parsed:
-                raise RuntimeError(str(parsed.get("detail") or parsed.get("error")))
-            return parsed
-
-    if is_error:
-        raise RuntimeError("MCP tool returned isError=true")
-    return result
-
-
-def _schema_accepts_object(prop_schema: Any) -> bool:
-    if not isinstance(prop_schema, dict):
-        return False
-    if prop_schema.get("type") == "object":
-        return True
-    return any(
-        isinstance(variant, dict) and variant.get("type") == "object"
-        for variant in prop_schema.get("anyOf", [])
-    )
 
 
 def _extract_items(payload: Any) -> list[dict[str, Any]]:
@@ -152,11 +59,7 @@ class MekoClient:
 
         self.fallback_used: bool = self.configured_mode == "replay"
         self.last_error: str | None = None
-        self._session_id: str | None = None
-        self._req_id = 0
-        self._initialized = False
-        self._tool_schemas: dict[str, dict[str, Any]] = {}
-        self._tool_required: dict[str, set[str]] = {}
+        self._mcp_transports: dict[str, McpHttpTransport] = {}
         self._default_conversation_id: str | None = None
         self._datapack_map: dict[str, str] = self._load_datapack_map()
 
@@ -196,7 +99,7 @@ class MekoClient:
 
     @staticmethod
     def _resolve_local_token() -> str:
-        return os.getenv("MEKO_LOCAL_TOKEN", "").strip()
+        return resolve_local_token()
 
     @property
     def run_label(self) -> RunLabel:
@@ -252,20 +155,24 @@ class MekoClient:
                 return decision
         return None
 
-    def _headers(self, mode: str) -> dict[str, str]:
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-        }
-        token = self.api_key if mode == "cloud" else self.local_token
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        if self._session_id:
-            headers["Mcp-Session-Id"] = self._session_id
-        return headers
-
     def _endpoint(self, mode: str) -> str:
         return self.mcp_url if mode == "cloud" else self.local_url
+
+    def _get_mcp_transport(self, mode: str) -> McpHttpTransport:
+        transport = self._mcp_transports.get(mode)
+        if transport is None:
+            transport = McpHttpTransport(
+                url=self._endpoint(mode),
+                token=self.api_key if mode == "cloud" else self.local_token,
+                timeout_s=self.timeout_s,
+                client_info={"name": "mem-immune-backend", "version": "0.1.0"},
+                force_json_metadata=(mode == "cloud"),
+            )
+            self._mcp_transports[mode] = transport
+        return transport
+
+    def _headers(self, mode: str) -> dict[str, str]:
+        return self._get_mcp_transport(mode).headers()
 
     async def _rpc(
         self,
@@ -276,70 +183,20 @@ class MekoClient:
         *,
         notify: bool = False,
     ) -> dict[str, Any]:
-        body: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
-        if not notify:
-            self._req_id += 1
-            body["id"] = self._req_id
-        if params is not None:
-            body["params"] = params
-
-        resp = await client.post(
-            self._endpoint(mode),
-            headers=self._headers(mode),
-            json=body,
-            timeout=self.timeout_s,
-        )
-        sid = resp.headers.get("mcp-session-id") or resp.headers.get("Mcp-Session-Id")
-        if sid:
-            self._session_id = sid
-        if notify:
-            return {"status": resp.status_code}
-        if resp.status_code >= 400:
-            raise RuntimeError(f"HTTP {resp.status_code} on {method}")
-        return _extract_mcp_json(resp)
+        return await self._get_mcp_transport(mode).rpc(client, method, params, notify=notify)
 
     async def _ensure_initialized(self, client: httpx.AsyncClient, mode: str) -> None:
-        if self._initialized:
-            return
-        await self._rpc(
-            client,
-            mode,
-            "initialize",
-            {
-                "protocolVersion": "2025-03-26",
-                "capabilities": {},
-                "clientInfo": {"name": "mem-immune-backend", "version": "0.1.0"},
-            },
-        )
-        await self._rpc(client, mode, "notifications/initialized", notify=True)
-        tools_rpc = await self._rpc(client, mode, "tools/list", {})
-        tools = (tools_rpc.get("result") or {}).get("tools") or []
-        for tool in tools:
-            if not isinstance(tool, dict) or "name" not in tool:
-                continue
-            name = str(tool["name"])
-            schema = tool.get("inputSchema") or {}
-            props = schema.get("properties") if isinstance(schema, dict) else {}
-            req = schema.get("required") if isinstance(schema, dict) else []
-            if isinstance(props, dict):
-                self._tool_schemas[name] = props
-            if isinstance(req, list):
-                self._tool_required[name] = {str(r) for r in req}
-        self._initialized = True
+        await self._get_mcp_transport(mode).ensure_initialized(client)
 
     async def _ensure_conversation_id(self, client: httpx.AsyncClient, mode: str) -> str | None:
         if self._default_conversation_id:
             return self._default_conversation_id
-        rpc = await self._rpc(
+        res = await self._get_mcp_transport(mode).call_tool(
             client,
-            mode,
-            "tools/call",
-            {
-                "name": "conversation_create",
-                "arguments": {"title": "MEM-IMMUNE Runtime Context"},
-            },
+            "conversation_create",
+            {"title": "MEM-IMMUNE Runtime Context"},
+            ensure_init=False,
         )
-        res = _unwrap_tool_result(rpc)
         if isinstance(res, dict) and res.get("id"):
             self._default_conversation_id = str(res["id"])
         elif isinstance(res, str) and res:
@@ -353,8 +210,9 @@ class MekoClient:
         async def _execute() -> Any:
             async with httpx.AsyncClient(transport=self._transport) as client:
                 await self._ensure_initialized(client, mode)
-                props = self._tool_schemas.get(tool_name) or {}
-                req = self._tool_required.get(tool_name) or set()
+                mcp = self._get_mcp_transport(mode)
+                props = mcp.tool_schemas.get(tool_name) or {}
+                req = mcp.tool_required.get(tool_name) or set()
                 if (
                     tool_name != "conversation_create"
                     and "conversation_id" not in clean_args
@@ -363,12 +221,7 @@ class MekoClient:
                     cid = await self._ensure_conversation_id(client, mode)
                     if cid:
                         clean_args["conversation_id"] = cid
-                filtered = {k: v for k, v in clean_args.items() if k in props} if props else dict(clean_args)
-                if "metadata" in filtered and isinstance(filtered["metadata"], dict):
-                    if mode == "cloud" or not _schema_accepts_object(props.get("metadata")):
-                        filtered["metadata"] = json.dumps(filtered["metadata"])
-                rpc = await self._rpc(client, mode, "tools/call", {"name": tool_name, "arguments": filtered})
-                return _unwrap_tool_result(rpc)
+                return await mcp.call_tool(client, tool_name, clean_args, ensure_init=False)
 
         return await asyncio.wait_for(_execute(), timeout=self.timeout_s)
 
