@@ -241,7 +241,48 @@ check "claude guard allows chmod +x .githooks/commit-msg" "$(guard_cmd 'chmod +x
 setup() {
   rm -rf "$W/r"; mkdir -p "$W/r"
   # Never copy attached Claude worktrees (full checkouts under .claude/worktrees/) into the sandbox.
-  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' ./scripts ./.claude ./.agents ./.githooks ./docs ./templates ./.gitignore ./GEMINI.md ./CLAUDE.md) | (cd "$W/r" && tar xf -)
+  local tar_items=(./scripts ./.claude ./.agents ./.githooks ./docs ./.gitignore ./GEMINI.md ./CLAUDE.md)
+  [ -d "$KIT/templates" ] && tar_items+=(./templates)
+  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' "${tar_items[@]}") | (cd "$W/r" && tar xf -)
+  if [ ! -d "$W/r/templates" ]; then
+    # Post-cleanup repos (after cleanup-for-submit.sh --apply) remove templates/; synthesize minimal sandbox fixtures.
+    mkdir -p "$W/r/templates"
+    cat > "$W/r/templates/SPEC-TEMPLATE.md" <<'TPL'
+# Project Spec — [Event Name]
+
+## Research / Paper-to-Toy Provenance
+- `[24h | 48h | multiday]` · `[web-live-url | deck-video-repo | cli | notebook]`
+TPL
+    cat > "$W/r/templates/GOALS-TEMPLATE.md" <<'TPL'
+# Machine-Checkable Hackathon Goals
+
+<!-- format:24h -->
+- **CP4 (H22 — submit >=2h early):** final submit
+<!-- /format:24h -->
+<!-- format:48h -->
+- **CP4 (H46 — submit >=2h early):** final submit
+<!-- /format:48h -->
+<!-- format:multiday -->
+- **CP2 (Days 2–3 Mid-Sprint — [date]):** mid-sprint review
+<!-- /format:multiday -->
+<!-- profile:web-live-url -->
+- [ ] Hosted staging/live URL returns HTTP `200`.
+<!-- /profile:web-live-url -->
+<!-- profile:deck-video-repo -->
+- [ ] Official deck template exported to PDF `<= 5 MB`.
+<!-- /profile:deck-video-repo -->
+TPL
+    cat > "$W/r/templates/README-TEMPLATE.md" <<'TPL'
+<!-- Copied from templates/README-TEMPLATE.md at kickoff. -->
+# [Project Name]
+
+[One-sentence elevator pitch]
+
+<!-- profile:web-live-url -->
+**Live Demo:** [URL]
+<!-- /profile:web-live-url -->
+TPL
+  fi
   rm -rf "$W/r/docs/assets" "$W/r/docs/SPEC.md" "$W/r/docs/GOALS.md" "$W/r/docs/.kickoff-profile" "$W/r/scripts/quickstart.sh" "$W/r/scripts/app"
   cd "$W/r"
 }
