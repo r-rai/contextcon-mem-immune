@@ -79,7 +79,11 @@ def _unwrap_tool_result(rpc_payload: dict[str, Any]) -> tuple[bool, Any, str | N
             except json.JSONDecodeError:
                 pass
         if is_error:
-            err_msg = sc.get("detail") or sc.get("error") or json.dumps(sc) if isinstance(sc, dict) else str(sc)
+            err_msg = (
+                sc.get("detail") or sc.get("error") or json.dumps(sc)
+                if isinstance(sc, dict)
+                else str(sc)
+            )
             return False, sc, str(err_msg)
         if isinstance(sc, dict) and ("error" in sc and sc["error"]) and "results" not in sc:
             return False, sc, str(sc.get("detail") or sc.get("error"))
@@ -89,7 +93,11 @@ def _unwrap_tool_result(rpc_payload: dict[str, Any]) -> tuple[bool, Any, str | N
     if isinstance(content, list):
         texts: list[str] = []
         for item in content:
-            if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
+            if (
+                isinstance(item, dict)
+                and item.get("type") == "text"
+                and isinstance(item.get("text"), str)
+            ):
                 texts.append(item["text"])
         joined = "\n".join(texts).strip()
         if joined:
@@ -104,7 +112,11 @@ def _unwrap_tool_result(rpc_payload: dict[str, Any]) -> tuple[bool, Any, str | N
                     else joined
                 )
                 return False, parsed, str(err_msg)
-            if isinstance(parsed, dict) and ("error" in parsed and parsed["error"]) and "results" not in parsed:
+            if (
+                isinstance(parsed, dict)
+                and ("error" in parsed and parsed["error"])
+                and "results" not in parsed
+            ):
                 return False, parsed, str(parsed.get("detail") or parsed.get("error"))
             return True, parsed, None
 
@@ -147,7 +159,11 @@ class McpHttpClient:
         return h
 
     async def _rpc(
-        self, client: httpx.AsyncClient, method: str, params: dict[str, Any] | None = None, notify: bool = False
+        self,
+        client: httpx.AsyncClient,
+        method: str,
+        params: dict[str, Any] | None = None,
+        notify: bool = False,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
         if not notify:
@@ -156,7 +172,9 @@ class McpHttpClient:
         if params is not None:
             body["params"] = params
 
-        resp = await client.post(self.url, headers=self._headers(), json=body, timeout=self.timeout_s)
+        resp = await client.post(
+            self.url, headers=self._headers(), json=body, timeout=self.timeout_s
+        )
         sid = resp.headers.get("mcp-session-id") or resp.headers.get("Mcp-Session-Id")
         if sid:
             self.session_id = sid
@@ -327,7 +345,11 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
             },
         )
         conv_a = ca_payload.get("id") if (ok_ca and isinstance(ca_payload, dict)) else None
-        steps["conversation_create_a"] = {"ok": ok_ca and bool(conv_a), "latencyMs": ms_ca, "error": err_ca}
+        steps["conversation_create_a"] = {
+            "ok": ok_ca and bool(conv_a),
+            "latencyMs": ms_ca,
+            "error": err_ca,
+        }
         if not conv_a:
             return {
                 "ok": False,
@@ -343,7 +365,12 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
             http, "datapack_list", {"conversation_id": conv_a, "limit": 10}
         )
         dp_id = _extract_datapack_id(dp_payload) if ok_dp else None
-        steps["datapack_list"] = {"ok": ok_dp, "latencyMs": ms_dp, "datapackId": dp_id, "error": err_dp}
+        steps["datapack_list"] = {
+            "ok": ok_dp,
+            "latencyMs": ms_dp,
+            "datapackId": dp_id,
+            "error": err_dp,
+        }
         if not dp_id:
             ok_cr, cr_payload, ms_cr, err_cr = await client_a.call_tool(
                 http,
@@ -356,7 +383,12 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
             )
             if ok_cr and isinstance(cr_payload, dict):
                 dp_id = cr_payload.get("datapack_id") or cr_payload.get("id")
-            steps["datapack_create"] = {"ok": ok_cr, "latencyMs": ms_cr, "datapackId": dp_id, "error": err_cr}
+            steps["datapack_create"] = {
+                "ok": ok_cr,
+                "latencyMs": ms_cr,
+                "datapackId": dp_id,
+                "error": err_cr,
+            }
 
         # 3. Conversation B in the same datapack (plus check B's datapack_list for shared datapacks)
         ok_cb, cb_payload, ms_cb, err_cb = await client_b.call_tool(
@@ -386,7 +418,11 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
                 "latencyMs": ms_cb2,
                 "error": err_cb2,
             }
-        steps["conversation_create_b"] = {"ok": ok_cb and bool(conv_b), "latencyMs": ms_cb, "error": err_cb}
+        steps["conversation_create_b"] = {
+            "ok": ok_cb and bool(conv_b),
+            "latencyMs": ms_cb,
+            "error": err_cb,
+        }
         b_shared_dp = None
         if conv_b:
             ok_bdp, bdp_payload, ms_bdp, err_bdp = await client_b.call_tool(
@@ -410,14 +446,23 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
                 "conversation_id": conv_a,
                 "agent_id": "vendor_scout",
                 "datapack_id": dp_id,
-                "metadata": {"kind": "antibody_ping", "pingToken": ping_token, "sourceClass": "verified_sql"},
+                "metadata": {
+                    "kind": "antibody_ping",
+                    "pingToken": ping_token,
+                    "sourceClass": "verified_sql",
+                },
             },
         )
         mem_id = _extract_memory_id(add_payload) if ok_add else None
         if ok_add and not mem_id:
             err_add = f"No memory id in response: {json.dumps(add_payload)[:200]}"
             ok_add = False
-        steps["memory_add"] = {"ok": ok_add, "latencyMs": ms_add, "memoryId": mem_id, "error": err_add}
+        steps["memory_add"] = {
+            "ok": ok_add,
+            "latencyMs": ms_add,
+            "memoryId": mem_id,
+            "error": err_add,
+        }
 
         # 5. Agent A memory_promote
         if mem_id:
@@ -439,7 +484,11 @@ async def run_e5_for_mode(mode: str, timeout_s: float) -> dict[str, Any]:
             steps["memory_promote"] = {"ok": ok_prom, "latencyMs": ms_prom, "error": err_prom}
         else:
             ok_prom = False
-            steps["memory_promote"] = {"ok": False, "latencyMs": 0, "error": "Skipped: memory_add returned no id"}
+            steps["memory_promote"] = {
+                "ok": False,
+                "latencyMs": 0,
+                "error": "Skipped: memory_add returned no id",
+            }
 
         # Brief settle for indexing
         await asyncio.sleep(1.5)

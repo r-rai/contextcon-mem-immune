@@ -7,7 +7,6 @@ import base64
 import hashlib
 import json
 import os
-import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -68,7 +67,11 @@ def _unwrap_tool_result(rpc_payload: dict[str, Any]) -> Any:
             except json.JSONDecodeError:
                 pass
         if is_error:
-            err_msg = sc.get("detail") or sc.get("error") or json.dumps(sc) if isinstance(sc, dict) else str(sc)
+            err_msg = (
+                sc.get("detail") or sc.get("error") or json.dumps(sc)
+                if isinstance(sc, dict)
+                else str(sc)
+            )
             raise RuntimeError(str(err_msg))
         if isinstance(sc, dict) and sc.get("error") and "results" not in sc:
             raise RuntimeError(str(sc.get("detail") or sc.get("error")))
@@ -79,7 +82,9 @@ def _unwrap_tool_result(rpc_payload: dict[str, Any]) -> Any:
         texts = [
             item["text"]
             for item in content
-            if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)
+            if isinstance(item, dict)
+            and item.get("type") == "text"
+            and isinstance(item.get("text"), str)
         ]
         joined = "\n".join(texts).strip()
         if joined:
@@ -168,7 +173,9 @@ class MekoClient:
 
     @staticmethod
     def _load_datapack_map() -> dict[str, str]:
-        raw_path = os.getenv("MEKO_DATAPACK_MAP_FILE", "docs/evidence/rc3-meko-datapacks.json").strip()
+        raw_path = os.getenv(
+            "MEKO_DATAPACK_MAP_FILE", "docs/evidence/rc3-meko-datapacks.json"
+        ).strip()
         if not raw_path:
             return {}
         path = Path(raw_path)
@@ -358,21 +365,31 @@ class MekoClient:
                 if (
                     tool_name != "conversation_create"
                     and "conversation_id" not in clean_args
-                    and ("conversation_id" in req or (mode == "cloud" and "conversation_id" in props))
+                    and (
+                        "conversation_id" in req or (mode == "cloud" and "conversation_id" in props)
+                    )
                 ):
                     cid = await self._ensure_conversation_id(client, mode)
                     if cid:
                         clean_args["conversation_id"] = cid
-                filtered = {k: v for k, v in clean_args.items() if k in props} if props else dict(clean_args)
+                filtered = (
+                    {k: v for k, v in clean_args.items() if k in props}
+                    if props
+                    else dict(clean_args)
+                )
                 if "metadata" in filtered and isinstance(filtered["metadata"], dict):
                     if mode == "cloud" or not _schema_accepts_object(props.get("metadata")):
                         filtered["metadata"] = json.dumps(filtered["metadata"])
-                rpc = await self._rpc(client, mode, "tools/call", {"name": tool_name, "arguments": filtered})
+                rpc = await self._rpc(
+                    client, mode, "tools/call", {"name": tool_name, "arguments": filtered}
+                )
                 return _unwrap_tool_result(rpc)
 
         return await asyncio.wait_for(_execute(), timeout=self.timeout_s)
 
-    async def _run_with_fallback(self, tool_name: str, arguments: dict[str, Any], replay_fn: Any) -> Any:
+    async def _run_with_fallback(
+        self, tool_name: str, arguments: dict[str, Any], replay_fn: Any
+    ) -> Any:
         mode = self._effective_mode()
         if mode == "replay":
             self.fallback_used = True
@@ -574,7 +591,9 @@ class MekoClient:
                 "title": title,
                 "metadata": meta,
                 "agent_id": agent_id,
-                "datapack_id": self._datapack_map.get(datapack_id, datapack_id) if datapack_id else None,
+                "datapack_id": self._datapack_map.get(datapack_id, datapack_id)
+                if datapack_id
+                else None,
             },
             _replay,
         )
@@ -629,7 +648,9 @@ class MekoClient:
                 "metadata": metadata or {},
                 "seed": str(seed) if seed is not None else None,
                 "agent_id": agent_id,
-                "datapack_id": self._datapack_map.get(datapack_id, datapack_id) if datapack_id else None,
+                "datapack_id": self._datapack_map.get(datapack_id, datapack_id)
+                if datapack_id
+                else None,
             },
             _replay,
         )
@@ -677,7 +698,9 @@ class MekoClient:
                 "offset": offset,
                 "include_messages": True,
                 "agent_id": agent_id,
-                "datapack_id": self._datapack_map.get(datapack_id, datapack_id) if datapack_id else None,
+                "datapack_id": self._datapack_map.get(datapack_id, datapack_id)
+                if datapack_id
+                else None,
             },
             _replay,
         )
@@ -722,7 +745,9 @@ class MekoClient:
                 "content_type": content_type,
                 "metadata": metadata or {},
                 "conversation_id": conversation_id,
-                "datapack_id": self._datapack_map.get(datapack_id, datapack_id) if datapack_id else None,
+                "datapack_id": self._datapack_map.get(datapack_id, datapack_id)
+                if datapack_id
+                else None,
                 "agent_id": agent_id,
             },
             _replay,
@@ -765,7 +790,9 @@ class MekoClient:
         limit: int = 50,
     ) -> list[dict[str, Any]]:
         def _replay() -> list[dict[str, Any]]:
-            return [{"name": agent.datapack, "id": agent.datapack} for agent in self.load_seed().agents]
+            return [
+                {"name": agent.datapack, "id": agent.datapack} for agent in self.load_seed().agents
+            ]
 
         payload = await self._run_with_fallback(
             "datapack_list",
@@ -820,7 +847,9 @@ class MekoClient:
                 "id": memory_id,
                 "conversation_id": conversation_id,
                 "agent_id": agent_id,
-                "datapack_id": self._datapack_map.get(datapack_id, datapack_id) if datapack_id else None,
+                "datapack_id": self._datapack_map.get(datapack_id, datapack_id)
+                if datapack_id
+                else None,
             },
             _replay,
         )
@@ -838,7 +867,8 @@ class MekoClient:
             return [
                 mem
                 for mem in self._ensure_replay_memories()
-                if mem.get("datapack") == datapack and (not q or any(tok in mem.get("text", "").lower() for tok in q.split()))
+                if mem.get("datapack") == datapack
+                and (not q or any(tok in mem.get("text", "").lower() for tok in q.split()))
             ][:limit]
 
         payload = await self._run_with_fallback(

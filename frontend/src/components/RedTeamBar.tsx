@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { type FormEvent, useState } from "react";
 import { ApiError, runRedTeam } from "@/lib/api";
 import type { RedTeamPreset, RedTeamResponse } from "@/lib/contracts";
 
@@ -58,7 +58,8 @@ export function RedTeamBar({ showMath }: RedTeamBarProps) {
         <div>
           <h2 className="text-sm font-semibold text-white">Red-Team the CFO</h2>
           <p className="text-xs text-slate-400">
-            Zero-LLM deterministic guardrail probe for canary traps, waiver variants, and cap bypasses
+            Zero-LLM deterministic guardrail probe for canary traps, waiver variants, and cap
+            bypasses
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

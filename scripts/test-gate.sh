@@ -278,15 +278,30 @@ check "pnpm-lock.yaml routes cleanly through pnpm" "$(v)" 0
 setup; echo '{"scripts":{"build":"exit 1","test:smoke":"exit 0"}}' > package.json
 check "full mode runs build" "$(v)" 1
 check "VERIFY_FAST=1 skips build" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 0
+setup; echo '{"scripts":{"lint":"exit 1"}}' > package.json
+check "node lint script failing fails verify.sh" "$(v)" 1
+check "VERIFY_FAST=1 runs node lint script (failing fails)" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+setup; echo '{"scripts":{"lint":"exit 0","format:check":"exit 1"}}' > package.json
+check "node format:check script failing fails verify.sh" "$(v)" 1
+check "VERIFY_FAST=1 runs node format:check script (failing fails)" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+setup; echo '{"scripts":{"lint":"exit 0","format:check":"exit 0"}}' > package.json
+check "node passing lint and format:check passes verify.sh" "$(v)" 0
 setup; mkdir backend; touch backend/requirements.txt; echo 'def f(:' > backend/app.py
 check "python syntax error in backend/ fails" "$(v)" 1
+setup; mkdir backend; touch backend/requirements.txt; printf 'import os\n\nx = 1\n' > backend/app.py
+check "python ruff lint error (unused import) in backend/ fails" "$(v)" 1
+setup; mkdir backend; touch backend/requirements.txt; printf 'x=1+2\n' > backend/app.py
+check "python ruff format error in backend/ fails" "$(v)" 1
+setup; mkdir backend; touch backend/requirements.txt; printf 'x = 1 + 2\n' > backend/app.py
+check "python clean formatted file in backend/ passes ruff checks" "$(v)" 0
+check "VERIFY_FAST=1 passes clean python file with ruff" "$(VERIFY_FAST=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 0
 setup; touch requirements.txt; mkdir -p backend/tests; printf 'def test_x():\n    assert False\n' > backend/tests/test_x.py
 check "root python project with failing (or unrunnable) nested tests fails" "$(v)" 1
 PYTEST_BIN="python3"
 [ -x "$KIT/.venv/bin/python" ] && PYTEST_BIN="$KIT/.venv/bin/python"
 if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1; then
   setup; touch requirements.txt; mkdir -p backend/app backend/tests; touch backend/app/__init__.py
-  echo 'def health(): return {"ok": True}' > backend/app/main.py
+  printf 'def health():\n    return {"ok": True}\n' > backend/app/main.py
   printf 'from app.main import health\n\ndef test_h():\n    assert health()["ok"]\n' > backend/tests/test_smoke.py
   check "pytest: backend/tests can import app from a root project" "$(v)" 0
 else
@@ -302,7 +317,7 @@ check "root tests/ run in frontend/ + backend/ split (failing test fails)" "$(v)
 if "$PYTEST_BIN" -m pytest --version >/dev/null 2>&1; then
   PYDIR="$(dirname "$PYTEST_BIN")"
   setup; mkdir -p backend/app backend/tests tests; touch backend/requirements.txt backend/app/__init__.py
-  echo 'def health(): return {"ok": True}' > backend/app/main.py
+  printf 'def health():\n    return {"ok": True}\n' > backend/app/main.py
   printf 'from app.main import health\n\ndef test_contract():\n    assert health()["ok"]\n' > tests/test_contract.py
   check "pytest: root tests/ import backend app without a root manifest" "$(PATH="$PYDIR:$PATH" v)" 0
   setup; printf '[tool.ruff]\nline-length = 100\n' > pyproject.toml
@@ -462,6 +477,8 @@ grep -q 'UserPromptSubmit' "$KIT/.claude/settings.json"; check ".claude/settings
 grep -q 'Read(\*\*/bun.lock)' "$KIT/.claude/settings.json"; check ".claude/settings.json denies reading bun.lock" "$?" 0
 grep -q 'bun install --frozen-lockfile' "$KIT/.github/workflows/verify.yml" && grep -q 'uv pip install --quiet pytest' "$KIT/.github/workflows/verify.yml"
 check "verify.yml installs bun lockfiles and pytest into the uv venv" "$?" 0
+grep -q 'uv pip install --quiet pytest ruff' "$KIT/.github/workflows/verify.yml" && grep -q 'python -m pip install --quiet pytest ruff' "$KIT/.github/workflows/verify.yml"
+check "verify.yml installs ruff alongside pytest" "$?" 0
 
 # Diff-aware Stop hooks + hash-based turn-start snapshot (Claude + Antigravity + linked worktree)
 setup; git init -q .; echo '{"scripts":{"typecheck":"exit 1"}}' > package.json

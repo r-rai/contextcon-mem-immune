@@ -11,10 +11,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install backend dependencies and pytest
+      - name: Install backend dependencies, pytest, and ruff
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r backend/requirements.txt pytest
+          python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+      - name: Lint and format check (Ruff)
+        run: |
+          ruff check backend
+          ruff format --check backend
       - name: Run offline tests
         env:
           MEKO_MODE: replay

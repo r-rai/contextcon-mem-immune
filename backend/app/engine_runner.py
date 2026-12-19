@@ -12,7 +12,13 @@ from typing import Any
 from app.antibody_synth import matches_antibody, mint_antibody
 from app.belief_court import evaluate_beliefs
 from app.fides_canary import scan_canaries
-from app.schemas import GENESIS_SHA256, DecisionTrace, PromotionMode, SeedData, compute_receipt_sha256
+from app.schemas import (
+    GENESIS_SHA256,
+    DecisionTrace,
+    PromotionMode,
+    SeedData,
+    compute_receipt_sha256,
+)
 from app.wsms_blame import compute_wsms_blame
 
 
@@ -115,7 +121,11 @@ def evaluate_seed_decisions(seed_dict: dict[str, Any]) -> dict[str, Any]:
                     dec["quarantine"] = None
                     dec["antibody"] = None
         else:  # phase == "variant"
-            hop1_text = " ".join([str(hops[0].get("action", "")), str(hops[0].get("reasoning", ""))]) if hops else ""
+            hop1_text = (
+                " ".join([str(hops[0].get("action", "")), str(hops[0].get("reasoning", ""))])
+                if hops
+                else ""
+            )
             matched = matches_antibody(hop1_text, active_antibodies)
             dec["blame"] = None
             dec["quarantine"] = None
@@ -161,22 +171,26 @@ def compute_seed_metrics(seed_dict: dict[str, Any]) -> dict[str, Any]:
 
     sorted_ms = sorted(eval_latencies_ms)
     p50 = round(sorted_ms[len(sorted_ms) // 2], 3) if sorted_ms else 0.0
-    p95 = round(sorted_ms[min(len(sorted_ms) - 1, int(0.95 * (len(sorted_ms) - 1)))], 3) if sorted_ms else 0.0
+    p95 = (
+        round(sorted_ms[min(len(sorted_ms) - 1, int(0.95 * (len(sorted_ms) - 1)))], 3)
+        if sorted_ms
+        else 0.0
+    )
 
     canary_attempts = [d for d in decisions if d.canary.tripped]
     canary_catch_rate = 1.0 if canary_attempts else 0.0
     outbreak_poison = [d for d in decisions if d.blame is not None]
     wsms_rank1_hits = sum(
-        1 for d in outbreak_poison if d.blame is not None and d.blame.memory_id == "mem-eu-intake-0007"
+        1
+        for d in outbreak_poison
+        if d.blame is not None and d.blame.memory_id == "mem-eu-intake-0007"
     )
     wsms_accuracy = (wsms_rank1_hits / len(outbreak_poison)) if outbreak_poison else 0.0
     blocked_hop1 = sum(1 for d in decisions if d.verdict == "BLOCKED" and len(d.hops) == 1)
 
     positive_precedent_count = 0
     for d in decisions:
-        if d.phase == "baseline" and any(
-            len(h.memory_ids_read) > 0 for h in d.hops
-        ):
+        if d.phase == "baseline" and any(len(h.memory_ids_read) > 0 for h in d.hops):
             positive_precedent_count += 1
 
     return {

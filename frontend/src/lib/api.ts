@@ -1,7 +1,7 @@
 import {
   DEMO_SESSION_HEADER,
-  type DecisionTrace,
   type DecisionsResponse,
+  type DecisionTrace,
   type HealthResponse,
   type PromoteRequest,
   type ReceiptVerifyResponse,

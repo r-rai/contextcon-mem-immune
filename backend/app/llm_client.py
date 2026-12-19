@@ -28,7 +28,9 @@ class LLMClient:
         self._transport = transport
 
         self.minimax_api_key = os.getenv("MINIMAX_API_KEY", "").strip()
-        self.minimax_base_url = os.getenv("MINIMAX_BASE_URL", "https://api.minimax.io/v1").strip().rstrip("/")
+        self.minimax_base_url = (
+            os.getenv("MINIMAX_BASE_URL", "https://api.minimax.io/v1").strip().rstrip("/")
+        )
         self.minimax_model = os.getenv("MINIMAX_MODEL", "MiniMax-M4").strip()
 
         self.gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -73,7 +75,9 @@ class LLMClient:
                 )
             except Exception as exc:
                 latency_ms = int(round((time.perf_counter() - t0) * 1000))
-                return self._offline_result(prov, latency_ms, f"{type(exc).__name__}: {str(exc)[:200]}")
+                return self._offline_result(
+                    prov, latency_ms, f"{type(exc).__name__}: {str(exc)[:200]}"
+                )
 
         if not self.gemini_api_key:
             return self._offline_result(prov, 0, "GEMINI_API_KEY is not configured")
@@ -116,7 +120,9 @@ class LLMClient:
         latency_ms = int(round((time.perf_counter() - t0) * 1000))
 
         if resp.status_code >= 400:
-            return self._offline_result("minimax", latency_ms, f"HTTP {resp.status_code}: {resp.text[:200]}")
+            return self._offline_result(
+                "minimax", latency_ms, f"HTTP {resp.status_code}: {resp.text[:200]}"
+            )
 
         data = resp.json()
         choices = data.get("choices") or []
@@ -127,7 +133,9 @@ class LLMClient:
 
         usage_raw = data.get("usage") or {}
         input_tokens = int(usage_raw.get("prompt_tokens") or usage_raw.get("input_tokens") or 0)
-        output_tokens = int(usage_raw.get("completion_tokens") or usage_raw.get("output_tokens") or 0)
+        output_tokens = int(
+            usage_raw.get("completion_tokens") or usage_raw.get("output_tokens") or 0
+        )
 
         return {
             "ok": True,
@@ -168,7 +176,9 @@ class LLMClient:
         latency_ms = int(round((time.perf_counter() - t0) * 1000))
 
         if resp.status_code >= 400:
-            return self._offline_result("gemini", latency_ms, f"HTTP {resp.status_code}: {resp.text[:200]}")
+            return self._offline_result(
+                "gemini", latency_ms, f"HTTP {resp.status_code}: {resp.text[:200]}"
+            )
 
         data = resp.json()
         candidates = data.get("candidates") or []

@@ -35,7 +35,7 @@ jobs:
             fi
             if [ -f "$d/uv.lock" ]; then
               python -m pip install --quiet uv
-              (cd "$d" && uv sync --frozen && uv pip install --quiet pytest)  # verify.sh runs $d/.venv/bin/python
+              (cd "$d" && uv sync --frozen && uv pip install --quiet pytest ruff)  # verify.sh runs $d/.venv/bin/python
             elif [ -f "$d/requirements.txt" ]; then
               python -m pip install -r "$d/requirements.txt"
             elif [ -f "$d/pyproject.toml" ]; then
@@ -44,7 +44,7 @@ jobs:
               fi
             fi
           done
-          python -m pip install --quiet pytest
+          python -m pip install --quiet pytest ruff
       - name: Gate self-test
         run: bash scripts/test-gate.sh
       - name: Full verification gate

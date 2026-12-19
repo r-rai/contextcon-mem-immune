@@ -11,14 +11,22 @@ from typing import Any
 
 from app.schemas import DecisionTrace
 
-SOURCE_WEIGHTS: dict[str, float] = {"untrusted_rfp": 9.5, "agent_private": 1.0, "verified_sql": 0.25}
+SOURCE_WEIGHTS: dict[str, float] = {
+    "untrusted_rfp": 9.5,
+    "agent_private": 1.0,
+    "verified_sql": 0.25,
+}
 
 
 def _source_map(memories: list[Any] | None) -> dict[str, str]:
     out: dict[str, str] = {}
     for mem in memories or []:
         mid = str(mem.get("id", "") if isinstance(mem, dict) else getattr(mem, "id", ""))
-        sc = str((mem.get("sourceClass") or mem.get("source_class") or "") if isinstance(mem, dict) else getattr(mem, "source_class", ""))
+        sc = str(
+            (mem.get("sourceClass") or mem.get("source_class") or "")
+            if isinstance(mem, dict)
+            else getattr(mem, "source_class", "")
+        )
         if mid and sc:
             out[mid] = sc
     return out
@@ -77,7 +85,9 @@ def compute_wsms_blame(
     }
 
 
-def compute_wsms_blame_sql(conn: Any, decision_no: int, memories: list[Any] | None = None) -> dict[str, Any] | None:
+def compute_wsms_blame_sql(
+    conn: Any, decision_no: int, memories: list[Any] | None = None
+) -> dict[str, Any] | None:
     """Same blame as compute_wsms_blame, via WITH RECURSIVE over trace_lineage (sourceClass passed in)."""
     if conn is None:
         return None

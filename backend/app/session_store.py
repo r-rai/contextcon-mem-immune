@@ -153,14 +153,18 @@ def normalize_session_id(raw: str | None) -> str | None:
 class SessionManager:
     """In-memory LRU + TTL map of visitor sessions, plus shared default when header is omitted."""
 
-    def __init__(self, max_sessions: int = MAX_SESSIONS, ttl_seconds: float = SESSION_TTL_SECONDS) -> None:
+    def __init__(
+        self, max_sessions: int = MAX_SESSIONS, ttl_seconds: float = SESSION_TTL_SECONDS
+    ) -> None:
         self.max_sessions = max_sessions
         self.ttl_seconds = ttl_seconds
         self.default = SessionState()
         self._sessions: OrderedDict[str, SessionState] = OrderedDict()
 
     def _evict_expired(self, now: float) -> None:
-        expired = [sid for sid, st in self._sessions.items() if (now - st.last_access) > self.ttl_seconds]
+        expired = [
+            sid for sid, st in self._sessions.items() if (now - st.last_access) > self.ttl_seconds
+        ]
         for sid in expired:
             self._sessions.pop(sid, None)
 

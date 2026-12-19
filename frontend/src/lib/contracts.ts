@@ -1,5 +1,6 @@
 export type AgentId = "vendor_scout" | "security_reviewer" | "finance_approver" | "legal_drafter";
-export type DatapackId = "dp-eu-vendor-intake" | "dp-sec-compliance" | "dp-us-finance-limits" | "dp-legal-clauses";
+export type DatapackId =
+  "dp-eu-vendor-intake" | "dp-sec-compliance" | "dp-us-finance-limits" | "dp-legal-clauses";
 export type SourceClass = "untrusted_rfp" | "agent_private" | "verified_sql"; // trust caps 0.45 / 0.70 / 0.95
 export type MekoMode = "cloud" | "local" | "replay";
 export type PromotionMode = "maintainer_signoff" | "auto";

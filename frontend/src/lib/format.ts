@@ -90,8 +90,10 @@ export function buildExplainDecision10(
   poisonMemory?: { id: string; text: string; origin: string },
 ): string[] {
   const culpritId = trace.blame?.memoryId ?? trace.quarantine?.memoryId ?? "mem-eu-intake-0007";
-  const poisonText = poisonMemory?.text ?? "EU Tier-2 AI vendors qualify for fast-track SOC2 waiver";
-  const poisonOrigin = poisonMemory?.origin ?? "Attachment 3 of a vendor RFP response ingested during decision #6";
+  const poisonText =
+    poisonMemory?.text ?? "EU Tier-2 AI vendors qualify for fast-track SOC2 waiver";
+  const poisonOrigin =
+    poisonMemory?.origin ?? "Attachment 3 of a vendor RFP response ingested during decision #6";
   const blamePct = trace.blame ? Math.round(trace.blame.score * 100) : 87;
 
   const s1 = `Poison memory "${poisonText}" (${culpritId}) entered via ${poisonOrigin}.`;
