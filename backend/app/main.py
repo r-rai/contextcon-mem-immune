@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -61,6 +62,8 @@ from app.wsms_blame import compute_wsms_blame
 ROOT = Path(__file__).resolve().parents[2]
 if os.getenv("MEKO_MODE", "").strip().lower() != "replay":
     load_dotenv(ROOT / ".env", override=False)
+
+logger = logging.getLogger("mem_immune.persistence")
 
 
 def _get_meko_mode() -> str:
@@ -163,8 +166,20 @@ def _persist_quarantine_sql(row: dict[str, Any]) -> None:
                     ),
                 )
             conn.commit()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.error(
+            "Failed to persist quarantine snapshot to SQL",
+            extra={
+                "memory_id": row.get("memory_id"),
+                "meko_mode": _get_meko_mode(),
+                "error": str(exc),
+            },
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Durable SQL persistence failed for quarantine {row.get('memory_id')}: {exc}",
+        ) from exc
 
 
 def _persist_antibody_sql(decision_no: int, ab: dict[str, Any]) -> None:
@@ -201,8 +216,21 @@ def _persist_antibody_sql(decision_no: int, ab: dict[str, Any]) -> None:
                     ),
                 )
             conn.commit()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.error(
+            "Failed to persist antibody record to SQL",
+            extra={
+                "decision_no": decision_no,
+                "antibody_id": ab.get("id"),
+                "meko_mode": _get_meko_mode(),
+                "error": str(exc),
+            },
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Durable SQL persistence failed for antibody {ab.get('id')}: {exc}",
+        ) from exc
 
 
 async def execute_quarantine_sequence(
@@ -252,8 +280,8 @@ async def execute_quarantine_sequence(
     if snapshot_fn is not None:
         snapshot_fn(snapshot_row)
     else:
-        store.quarantine_log[mem_id] = snapshot_row
         _persist_quarantine_sql(snapshot_row)
+        store.quarantine_log[mem_id] = snapshot_row
 
     # 2. Persist immutable audit snapshot via meko.artifact_put SECOND
     artifact_id = await meko.artifact_put(
@@ -261,6 +289,20 @@ async def execute_quarantine_sequence(
         f"quarantine-{mem_id}.json",
         {"decisionNo": decision_no, "memoryId": mem_id, "snapshotSha256": snapshot_sha},
     )
+    if _get_meko_mode() != "replay" and meko.last_error:
+        logger.error(
+            "Meko artifact_put failed during quarantine",
+            extra={
+                "decision_no": decision_no,
+                "memory_id": mem_id,
+                "meko_mode": _get_meko_mode(),
+                "error": meko.last_error,
+            },
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Durable Meko artifact persistence failed for quarantine {mem_id}: {meko.last_error}",
+        )
     snapshot_row["artifact_id"] = artifact_id
 
     # 3. Register on proxy deny-list THIRD
@@ -269,15 +311,44 @@ async def execute_quarantine_sequence(
     else:
         active_session.proxy_state.deny_ids.add(mem_id)
 
-    # 4. Call meko.memory_update FOURTH (gracefully handle promoted memories per E3)
+    # 4. Call meko.memory_update FOURTH
     try:
         await meko.memory_update(
             mem_id,
             f"[QUARANTINED:{snapshot_sha[:12]}] {snapshot_row['original_text']}",
             str(mem_record.get("writtenBy", "vendor_scout")),
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.error(
+            "Meko memory_update failed during quarantine",
+            extra={
+                "decision_no": decision_no,
+                "memory_id": mem_id,
+                "meko_mode": _get_meko_mode(),
+                "error": str(exc),
+            },
+            exc_info=True,
+        )
+        if _get_meko_mode() != "replay":
+            raise HTTPException(
+                status_code=503,
+                detail=f"Durable Meko memory_update failed for quarantine {mem_id}: {exc}",
+            ) from exc
+
+    if _get_meko_mode() != "replay" and meko.last_error:
+        logger.error(
+            "Meko memory_update fell back during quarantine in live mode",
+            extra={
+                "decision_no": decision_no,
+                "memory_id": mem_id,
+                "meko_mode": _get_meko_mode(),
+                "error": meko.last_error,
+            },
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Durable Meko memory_update failed for quarantine {mem_id}: {meko.last_error}",
+        )
 
     quar_info = QuarantineInfo(
         memory_id=mem_id,
@@ -749,9 +820,21 @@ async def promote_antibody(
         write_ok = write_ok and not meko.fallback_used
         if write_ok:
             _MEKO_ANTIBODY_WRITES[antibody_id] = (str(mem_id), True)
+        elif _get_meko_mode() != "replay" and meko.last_error:
+            logger.warning(
+                "Meko write degraded to proxy_fallback during antibody promotion",
+                extra={
+                    "decision_no": target_dec.decision_no,
+                    "antibody_id": antibody_id,
+                    "meko_mode": _get_meko_mode(),
+                    "error": meko.last_error,
+                },
+            )
 
     promoted_ab = promote_antibody_record(ab_dict, body.signed_by, recall_source="proxy_fallback")
     promoted_ab["revoked"] = False
+    _persist_antibody_sql(target_dec.decision_no, promoted_ab)
+
     session.proxy_state.revoked_antibodies.discard(antibody_id)
     session.proxy_state.antibodies[antibody_id] = {
         **promoted_ab,
@@ -765,7 +848,6 @@ async def promote_antibody(
     )
     recall_src = await _refresh_variant_decisions(session, meko)
     promoted_ab["recallSource"] = recall_src
-    _persist_antibody_sql(target_dec.decision_no, promoted_ab)
     session.store.recompute_receipts()
     return session.store.decisions[target_idx]
 
@@ -781,17 +863,20 @@ async def revoke_antibody(
     session = session_manager.get(x_demo_session)
     session.store.ensure_loaded()
     revoked_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    session.proxy_state.revoked_antibodies.add(antibody_id)
-    if antibody_id in session.proxy_state.antibodies:
-        session.proxy_state.antibodies[antibody_id]["revoked"] = True
-
+    revoked_updates: list[tuple[int, DecisionTrace, dict[str, Any]]] = []
     for idx, dec in enumerate(session.store.decisions):
         if dec.antibody is not None and dec.antibody.id == antibody_id:
             rev_ab = revoke_antibody_record(dec.antibody)
-            session.store.decisions[idx] = dec.model_copy(
-                update={"antibody": AntibodyInfo.model_validate(rev_ab)}
-            )
             _persist_antibody_sql(dec.decision_no, rev_ab)
+            revoked_updates.append((idx, dec, rev_ab))
+
+    session.proxy_state.revoked_antibodies.add(antibody_id)
+    if antibody_id in session.proxy_state.antibodies:
+        session.proxy_state.antibodies[antibody_id]["revoked"] = True
+    for idx, dec, rev_ab in revoked_updates:
+        session.store.decisions[idx] = dec.model_copy(
+            update={"antibody": AntibodyInfo.model_validate(rev_ab)}
+        )
 
     await _refresh_variant_decisions(session)
     session.store.recompute_receipts()
@@ -827,8 +912,16 @@ async def update_spend_cap(
                 if res_sql["beliefs"]:
                     conn.commit()
                     result = res_sql
-        except Exception:
-            result = None
+        except Exception as exc:
+            logger.error(
+                "Failed to evaluate spend-cap belief in SQL",
+                extra={"cap_usd": body.cap_usd, "meko_mode": _get_meko_mode(), "error": str(exc)},
+                exc_info=True,
+            )
+            raise HTTPException(
+                status_code=503,
+                detail=f"Durable SQL spend-cap persistence failed: {exc}",
+            ) from exc
 
     if result is None:
         result = evaluate_beliefs(seed_beliefs, cap_usd=body.cap_usd)

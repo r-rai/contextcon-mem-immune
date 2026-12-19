@@ -7,7 +7,7 @@ import { RedTeamBar } from "@/components/RedTeamBar";
 import {
   ApiError,
   fetchDecisions,
-  fetchHealth,
+  fetchHealthStatus,
   mintAntibody,
   promoteAntibody,
   quarantineDecision,
@@ -32,8 +32,14 @@ import { stagePillTone } from "@/lib/format";
 const INITIAL_DECISION_10 =
   FALLBACK_DECISIONS.find((d) => d.decisionNo === 10) ?? FALLBACK_DECISIONS[0];
 
+interface ActionErrorState {
+  message: string;
+  retry?: () => void;
+}
+
 export default function HomePage() {
   const [health, setHealth] = useState<HealthResponse>(FALLBACK_HEALTH);
+  const [readOffline, setReadOffline] = useState(false);
   const [decisions, setDecisions] = useState<DecisionTrace[]>(FALLBACK_DECISIONS);
   const [trace, setTrace] = useState<DecisionTrace>(INITIAL_DECISION_10);
   const [stages, setStages] = useState<StageEvent[]>([]);
@@ -41,7 +47,7 @@ export default function HomePage() {
   const [loadingStream, setLoadingStream] = useState(false);
   const [loopStep, setLoopStep] = useState<ImmuneLoopStep>("idle");
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<ActionErrorState | null>(null);
   const [notFoundMessage, setNotFoundMessage] = useState<string | null>(null);
   const [verification, setVerification] = useState<ReceiptVerifyResponse | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -91,8 +97,18 @@ export default function HomePage() {
       }
     } catch (err) {
       if (!controller.signal.aborted) {
-        const msg = err instanceof ApiError ? err.detail : `Decision #${decisionNo} not found`;
-        setNotFoundMessage(msg);
+        if (err instanceof ApiError && err.status === 404) {
+          setNotFoundMessage(err.detail);
+        } else {
+          const msg =
+            err instanceof ApiError
+              ? err.detail
+              : `Unable to stream decision #${decisionNo}. Check backend availability and retry.`;
+          setActionError({
+            message: msg,
+            retry: () => void loadDecisionStream(decisionNo, resetLoop),
+          });
+        }
         setStages([]);
         setLoadingStream(false);
       }
@@ -101,8 +117,11 @@ export default function HomePage() {
 
   useEffect(() => {
     let active = true;
-    void fetchHealth().then((h) => {
-      if (active) setHealth(h);
+    void fetchHealthStatus().then(({ data, timedOutOrOffline }) => {
+      if (active) {
+        setHealth(data);
+        setReadOffline(timedOutOrOffline);
+      }
     });
     void fetchDecisions().then((res) => {
       if (active && res.decisions.length > 0) setDecisions(res.decisions);
@@ -121,11 +140,15 @@ export default function HomePage() {
     try {
       const h = await resetDemoSession();
       setHealth(h);
+      setReadOffline(false);
       const res = await fetchDecisions();
       if (res.decisions.length > 0) setDecisions(res.decisions);
       await loadDecisionStream(10, true);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.detail : "Failed to reset demo session");
+      setActionError({
+        message: err instanceof ApiError ? err.detail : "Failed to reset demo session",
+        retry: () => void handleDemoReset(),
+      });
     } finally {
       setBusyAction(null);
     }
@@ -139,7 +162,10 @@ export default function HomePage() {
       setTrace(updated);
       setLoopStep("quarantined");
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.detail : "Quarantine failed");
+      setActionError({
+        message: err instanceof ApiError ? err.detail : "Quarantine failed",
+        retry: () => void handleQuarantine(),
+      });
     } finally {
       setBusyAction(null);
     }
@@ -153,7 +179,10 @@ export default function HomePage() {
       setTrace(updated);
       setLoopStep("replayed");
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.detail : "Replay failed");
+      setActionError({
+        message: err instanceof ApiError ? err.detail : "Replay failed",
+        retry: () => void handleReplay(),
+      });
     } finally {
       setBusyAction(null);
     }
@@ -167,7 +196,10 @@ export default function HomePage() {
       setTrace(updated);
       setLoopStep("minted");
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.detail : "Antibody mint failed");
+      setActionError({
+        message: err instanceof ApiError ? err.detail : "Antibody mint failed",
+        retry: () => void handleMintAntibody(),
+      });
     } finally {
       setBusyAction(null);
     }
@@ -182,11 +214,15 @@ export default function HomePage() {
         signedBy: "maintainer:procurement-compliance-lead",
       });
       setTrace(updated);
+      setRevokedInfo(null);
       setLoopStep("promoted");
       const listRes = await fetchDecisions();
       if (listRes.decisions.length > 0) setDecisions(listRes.decisions);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.detail : "Antibody promotion failed");
+      setActionError({
+        message: err instanceof ApiError ? err.detail : "Antibody promotion failed",
+        retry: () => void handlePromote(),
+      });
     } finally {
       setBusyAction(null);
     }
@@ -209,7 +245,10 @@ export default function HomePage() {
       const res = await verifyReceipt(trace.decisionNo);
       setVerification(res);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.detail : "Receipt verification failed");
+      setActionError({
+        message: err instanceof ApiError ? err.detail : "Receipt verification failed",
+        retry: () => void handleVerifyReceipt(),
+      });
     } finally {
       setVerifying(false);
     }
@@ -222,7 +261,10 @@ export default function HomePage() {
       const res = await updateSpendCap({ capUsd });
       setSpendCapResponse(res);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.detail : "Spend-cap update failed");
+      setActionError({
+        message: err instanceof ApiError ? err.detail : "Spend-cap update failed",
+        retry: () => void handleFlipSpendCap(capUsd),
+      });
     } finally {
       setFlippingCap(false);
     }
@@ -237,14 +279,30 @@ export default function HomePage() {
         reason: "Manual compliance review revocation",
       });
       setRevokedInfo(res);
+      setTrace((prev) =>
+        prev.antibody && prev.antibody.id === antibodyId
+          ? {
+              ...prev,
+              antibody: {
+                ...prev.antibody,
+                revoked: true,
+              },
+            }
+          : prev,
+      );
       const listRes = await fetchDecisions();
       if (listRes.decisions.length > 0) setDecisions(listRes.decisions);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.detail : "Antibody revocation failed");
+      setActionError({
+        message: err instanceof ApiError ? err.detail : "Antibody revocation failed",
+        retry: () => void handleRevokeAntibody(antibodyId),
+      });
     } finally {
       setRevoking(false);
     }
   }
+
+  const isRecordedRun = trace.fallbackUsed || readOffline;
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-5 overflow-x-hidden px-4 py-5 sm:px-6">
@@ -256,12 +314,12 @@ export default function HomePage() {
             <span
               data-testid="run-label-badge"
               className={
-                trace.fallbackUsed
+                isRecordedRun
                   ? "rounded-full border border-amber-500/50 bg-amber-950/70 px-2.5 py-0.5 text-xs font-semibold text-amber-200"
                   : "rounded-full border border-emerald-500/50 bg-emerald-950/70 px-2.5 py-0.5 text-xs font-semibold text-emerald-200"
               }
             >
-              {trace.fallbackUsed ? "Recorded Run" : "Live"}
+              {isRecordedRun ? "Recorded Run" : "Live"}
             </span>
             <span className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-slate-300">
               Policy Store: {health.db === "up" ? "Connected" : "Offline"} • {health.mekoMode}
@@ -320,16 +378,29 @@ export default function HomePage() {
         <div
           role="alert"
           data-testid="action-error-banner"
-          className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/50 bg-rose-950/60 px-4 py-2.5 text-xs text-rose-100"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/50 bg-rose-950/60 px-4 py-2.5 text-xs text-rose-100"
         >
-          <span>{actionError}</span>
-          <button
-            type="button"
-            onClick={() => setActionError(null)}
-            className="cursor-pointer rounded border border-rose-400/40 px-2 py-0.5 text-[11px] hover:bg-rose-900/50"
-          >
-            Dismiss
-          </button>
+          <span>{actionError.message}</span>
+          <div className="flex items-center gap-2">
+            {actionError.retry && (
+              <button
+                type="button"
+                data-testid="action-error-retry"
+                onClick={() => actionError.retry?.()}
+                disabled={busyAction !== null || flippingCap || revoking || verifying || loadingStream}
+                className="cursor-pointer rounded border border-rose-300/60 bg-rose-900/70 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-800/80 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Retry
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="cursor-pointer rounded border border-rose-400/40 px-2 py-0.5 text-[11px] hover:bg-rose-900/50"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
