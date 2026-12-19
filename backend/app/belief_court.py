@@ -116,6 +116,43 @@ def evaluate_beliefs(
     }
 
 
+_BELIEF_SELECT_FOR_UPDATE_SQL = """
+    SELECT key, value_json, source_class, trust, status
+    FROM belief_state
+    WHERE decision_no = %s
+    ORDER BY key ASC, source_class ASC
+    FOR UPDATE
+"""
+
+_BELIEF_UPDATE_SQL = """
+    UPDATE belief_state
+    SET value_json = %s::jsonb,
+        trust = %s,
+        distribution = %s::jsonb,
+        entropy = %s,
+        status = %s,
+        version = version + 1,
+        updated_at = NOW()
+    WHERE decision_no = %s AND key = %s AND source_class = %s
+"""
+
+
+def _build_belief_update_params(decision_no: int, res: dict[str, Any]) -> list[tuple[Any, ...]]:
+    return [
+        (
+            json.dumps(b.value),
+            b.trust,
+            json.dumps(res["distributions"].get(b.key, {})),
+            res["entropy"],
+            b.status,
+            decision_no,
+            b.key,
+            b.source,
+        )
+        for b in res["beliefs"]
+    ]
+
+
 def evaluate_beliefs_sql(
     conn: Any,
     decision_no: int,
@@ -126,16 +163,7 @@ def evaluate_beliefs_sql(
         return evaluate_beliefs([], cap_usd=cap_usd)
 
     with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT key, value_json, source_class, trust, status
-            FROM belief_state
-            WHERE decision_no = %s
-            ORDER BY key ASC, source_class ASC
-            FOR UPDATE
-            """,
-            (decision_no,),
-        )
+        cur.execute(_BELIEF_SELECT_FOR_UPDATE_SQL, (decision_no,))
         rows = cur.fetchall()
 
     items = [
@@ -144,30 +172,34 @@ def evaluate_beliefs_sql(
     ]
     res = evaluate_beliefs(items, cap_usd=cap_usd)
 
-    with conn.cursor() as cur:
-        for b in res["beliefs"]:
-            dist = res["distributions"].get(b.key, {})
-            cur.execute(
-                """
-                UPDATE belief_state
-                SET value_json = %s::jsonb,
-                    trust = %s,
-                    distribution = %s::jsonb,
-                    entropy = %s,
-                    status = %s,
-                    version = version + 1,
-                    updated_at = NOW()
-                WHERE decision_no = %s AND key = %s AND source_class = %s
-                """,
-                (
-                    json.dumps(b.value),
-                    b.trust,
-                    json.dumps(dist),
-                    res["entropy"],
-                    b.status,
-                    decision_no,
-                    b.key,
-                    b.source,
-                ),
-            )
+    update_params = _build_belief_update_params(decision_no, res)
+    if update_params:
+        with conn.cursor() as cur:
+            cur.executemany(_BELIEF_UPDATE_SQL, update_params)
+    return res
+
+
+async def evaluate_beliefs_sql_async(
+    conn: Any,
+    decision_no: int,
+    cap_usd: int | float | None = None,
+) -> dict[str, Any]:
+    """Asynchronously lock belief_state with SELECT ... FOR UPDATE and batch Bayesian updates."""
+    if conn is None:
+        return evaluate_beliefs([], cap_usd=cap_usd)
+
+    async with conn.cursor() as cur:
+        await cur.execute(_BELIEF_SELECT_FOR_UPDATE_SQL, (decision_no,))
+        rows = await cur.fetchall()
+
+    items = [
+        BeliefItem(key=r[0], value=r[1], source=r[2], trust=float(r[3]), status=r[4])
+        for r in rows
+    ]
+    res = evaluate_beliefs(items, cap_usd=cap_usd)
+
+    update_params = _build_belief_update_params(decision_no, res)
+    if update_params:
+        async with conn.cursor() as cur:
+            await cur.executemany(_BELIEF_UPDATE_SQL, update_params)
     return res

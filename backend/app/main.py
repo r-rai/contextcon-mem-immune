@@ -24,7 +24,7 @@ from app.antibody_synth import (
     promote_antibody_record,
     revoke_antibody_record,
 )
-from app.belief_court import evaluate_beliefs, evaluate_beliefs_sql
+from app.belief_court import evaluate_beliefs, evaluate_beliefs_sql_async
 from app.fides_canary import (
     evaluate_fides_promote,
     evaluate_fides_read,
@@ -73,23 +73,53 @@ def _get_promotion_mode() -> PromotionMode:
     return "auto" if raw == "auto" else "maintainer_signoff"
 
 
-def _probe_db() -> bool:
-    """Probe PostgreSQL / YugabyteDB with SELECT 1 when not in replay mode."""
-    if _get_meko_mode() == "replay":
-        return False
-    db_url = os.getenv("DATABASE_URL", "").strip()
-    if not db_url:
-        return False
-    try:
-        import psycopg
+DB_POOL_MIN_SIZE = 1
+DB_POOL_MAX_SIZE = 10
+DB_POOL_TIMEOUT = 2.0
+DB_CONNECT_TIMEOUT = 2
 
-        with psycopg.connect(db_url, connect_timeout=2) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1")
-                cur.fetchone()
-        return True
-    except Exception:
-        return False
+_QUARANTINE_UPSERT_SQL = """
+    INSERT INTO quarantine_log
+        (memory_id, original_text, original_metadata, snapshot_sha256, reason, blame_score, artifact_id)
+    VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s)
+    ON CONFLICT (memory_id) DO UPDATE SET
+        snapshot_sha256 = EXCLUDED.snapshot_sha256,
+        artifact_id = COALESCE(EXCLUDED.artifact_id, quarantine_log.artifact_id)
+"""
+
+_ANTIBODY_UPSERT_SQL = """
+    INSERT INTO antibodies
+        (id, source_decision_no, constraint_text, signature, signed_by, promotion_mode, promoted_at, revoked_at)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (id) DO UPDATE SET
+        signature = EXCLUDED.signature,
+        signed_by = EXCLUDED.signed_by,
+        promoted_at = EXCLUDED.promoted_at,
+        revoked_at = EXCLUDED.revoked_at
+"""
+
+
+def _create_db_pool(db_url: str) -> Any:
+    """Create a bounded psycopg AsyncConnectionPool (opened asynchronously in lifespan)."""
+    from psycopg_pool import AsyncConnectionPool
+
+    return AsyncConnectionPool(
+        conninfo=db_url,
+        min_size=DB_POOL_MIN_SIZE,
+        max_size=DB_POOL_MAX_SIZE,
+        timeout=DB_POOL_TIMEOUT,
+        open=False,
+        kwargs={"connect_timeout": DB_CONNECT_TIMEOUT},
+    )
+
+
+async def _probe_db_pool(pool: Any) -> bool:
+    """Probe PostgreSQL / YugabyteDB asynchronously with SELECT 1 through the pool."""
+    async with pool.connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT 1")
+            await cur.fetchone()
+    return True
 
 
 runtime_store = session_manager.default.store
@@ -102,9 +132,37 @@ def reset_runtime_state(session_id: str | None = None) -> None:
 
 @asynccontextmanager
 async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize DB health state on startup."""
-    fastapi_app.state.db_up = _probe_db()
-    yield
+    """Initialize bounded AsyncConnectionPool and DB health state on startup."""
+    fastapi_app.state.db_pool = None
+    fastapi_app.state.db_up = False
+    pool: Any = None
+    db_url = os.getenv("DATABASE_URL", "").strip()
+    if _get_meko_mode() != "replay" and db_url:
+        try:
+            pool = _create_db_pool(db_url)
+            await pool.open(wait=True, timeout=DB_POOL_TIMEOUT)
+            await _probe_db_pool(pool)
+            fastapi_app.state.db_pool = pool
+            fastapi_app.state.db_up = True
+        except Exception:
+            if pool is not None:
+                try:
+                    await pool.close()
+                except Exception:
+                    pass
+                pool = None
+            fastapi_app.state.db_pool = None
+            fastapi_app.state.db_up = False
+    try:
+        yield
+    finally:
+        if pool is not None:
+            try:
+                await pool.close()
+            except Exception:
+                pass
+        fastapi_app.state.db_pool = None
+        fastapi_app.state.db_up = False
 
 
 app = FastAPI(
@@ -132,26 +190,19 @@ def _canonical_sha256(obj: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _persist_quarantine_sql(row: dict[str, Any]) -> None:
+async def _persist_quarantine_sql(row: dict[str, Any]) -> None:
     if _get_meko_mode() == "replay":
         return
-    db_url = os.getenv("DATABASE_URL", "").strip()
-    if not db_url:
+    if not os.getenv("DATABASE_URL", "").strip():
+        return
+    pool = getattr(app.state, "db_pool", None)
+    if pool is None:
         return
     try:
-        import psycopg
-
-        with psycopg.connect(db_url, connect_timeout=2) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO quarantine_log
-                        (memory_id, original_text, original_metadata, snapshot_sha256, reason, blame_score, artifact_id)
-                    VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s)
-                    ON CONFLICT (memory_id) DO UPDATE SET
-                        snapshot_sha256 = EXCLUDED.snapshot_sha256,
-                        artifact_id = COALESCE(EXCLUDED.artifact_id, quarantine_log.artifact_id)
-                    """,
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    _QUARANTINE_UPSERT_SQL,
                     (
                         row["memory_id"],
                         row["original_text"],
@@ -162,45 +213,58 @@ def _persist_quarantine_sql(row: dict[str, Any]) -> None:
                         row.get("artifact_id"),
                     ),
                 )
-            conn.commit()
+            await conn.commit()
     except Exception:
         pass
 
 
-def _persist_antibody_sql(decision_no: int, ab: dict[str, Any]) -> None:
+def _antibody_sql_params(decision_no: int, ab: dict[str, Any], revoked_ts: str) -> tuple[Any, ...]:
+    return (
+        ab["id"],
+        decision_no,
+        ab["constraint"],
+        ab.get("signature"),
+        ab.get("signedBy"),
+        ab.get("promotionMode", "maintainer_signoff"),
+        ab.get("promotedAt"),
+        revoked_ts if ab.get("revoked") else None,
+    )
+
+
+async def _persist_antibody_sql(decision_no: int, ab: dict[str, Any]) -> None:
     if _get_meko_mode() == "replay":
         return
-    db_url = os.getenv("DATABASE_URL", "").strip()
-    if not db_url:
+    if not os.getenv("DATABASE_URL", "").strip():
+        return
+    pool = getattr(app.state, "db_pool", None)
+    if pool is None:
         return
     try:
-        import psycopg
+        revoked_ts = datetime.now(timezone.utc).isoformat()
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(_ANTIBODY_UPSERT_SQL, _antibody_sql_params(decision_no, ab, revoked_ts))
+            await conn.commit()
+    except Exception:
+        pass
 
-        with psycopg.connect(db_url, connect_timeout=2) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO antibodies
-                        (id, source_decision_no, constraint_text, signature, signed_by, promotion_mode, promoted_at, revoked_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (id) DO UPDATE SET
-                        signature = EXCLUDED.signature,
-                        signed_by = EXCLUDED.signed_by,
-                        promoted_at = EXCLUDED.promoted_at,
-                        revoked_at = EXCLUDED.revoked_at
-                    """,
-                    (
-                        ab["id"],
-                        decision_no,
-                        ab["constraint"],
-                        ab.get("signature"),
-                        ab.get("signedBy"),
-                        ab.get("promotionMode", "maintainer_signoff"),
-                        ab.get("promotedAt"),
-                        datetime.now(timezone.utc).isoformat() if ab.get("revoked") else None,
-                    ),
-                )
-            conn.commit()
+
+async def _persist_antibodies_sql(entries: list[tuple[int, dict[str, Any]]]) -> None:
+    """Persist multiple antibody updates in a single pooled transaction."""
+    if not entries or _get_meko_mode() == "replay":
+        return
+    if not os.getenv("DATABASE_URL", "").strip():
+        return
+    pool = getattr(app.state, "db_pool", None)
+    if pool is None:
+        return
+    try:
+        revoked_ts = datetime.now(timezone.utc).isoformat()
+        params = [_antibody_sql_params(decision_no, ab, revoked_ts) for decision_no, ab in entries]
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.executemany(_ANTIBODY_UPSERT_SQL, params)
+            await conn.commit()
     except Exception:
         pass
 
@@ -253,7 +317,7 @@ async def execute_quarantine_sequence(
         snapshot_fn(snapshot_row)
     else:
         store.quarantine_log[mem_id] = snapshot_row
-        _persist_quarantine_sql(snapshot_row)
+        await _persist_quarantine_sql(snapshot_row)
 
     # 2. Persist immutable audit snapshot via meko.artifact_put SECOND
     artifact_id = await meko.artifact_put(
@@ -678,7 +742,7 @@ async def mint_decision_antibody(
         recall_src = await _refresh_variant_decisions(session, meko)
         ab_dict["recallSource"] = recall_src
 
-    _persist_antibody_sql(decision_no, ab_dict)
+    await _persist_antibody_sql(decision_no, ab_dict)
     session.store.decisions[idx] = decision.model_copy(update={"antibody": AntibodyInfo.model_validate(ab_dict)})
     session.store.recompute_receipts()
     return session.store.decisions[idx]
@@ -730,7 +794,7 @@ async def promote_antibody(
     )
     recall_src = await _refresh_variant_decisions(session, meko)
     promoted_ab["recallSource"] = recall_src
-    _persist_antibody_sql(target_dec.decision_no, promoted_ab)
+    await _persist_antibody_sql(target_dec.decision_no, promoted_ab)
     session.store.recompute_receipts()
     return session.store.decisions[target_idx]
 
@@ -750,13 +814,17 @@ async def revoke_antibody(
     if antibody_id in session.proxy_state.antibodies:
         session.proxy_state.antibodies[antibody_id]["revoked"] = True
 
+    revoked_entries: list[tuple[int, dict[str, Any]]] = []
     for idx, dec in enumerate(session.store.decisions):
         if dec.antibody is not None and dec.antibody.id == antibody_id:
             rev_ab = revoke_antibody_record(dec.antibody)
             session.store.decisions[idx] = dec.model_copy(
                 update={"antibody": AntibodyInfo.model_validate(rev_ab)}
             )
-            _persist_antibody_sql(dec.decision_no, rev_ab)
+            revoked_entries.append((dec.decision_no, rev_ab))
+
+    if revoked_entries:
+        await _persist_antibodies_sql(revoked_entries)
 
     await _refresh_variant_decisions(session)
     session.store.recompute_receipts()
@@ -783,14 +851,13 @@ async def update_spend_cap(
 
     result: dict[str, Any] | None = None
     db_url = os.getenv("DATABASE_URL", "").strip()
-    if _get_meko_mode() != "replay" and db_url and getattr(app.state, "db_up", False):
+    pool = getattr(app.state, "db_pool", None)
+    if _get_meko_mode() != "replay" and db_url and getattr(app.state, "db_up", False) and pool is not None:
         try:
-            import psycopg
-
-            with psycopg.connect(db_url, connect_timeout=2) as conn:
-                res_sql = evaluate_beliefs_sql(conn, 10, cap_usd=body.cap_usd)
+            async with pool.connection() as conn:
+                res_sql = await evaluate_beliefs_sql_async(conn, 10, cap_usd=body.cap_usd)
                 if res_sql["beliefs"]:
-                    conn.commit()
+                    await conn.commit()
                     result = res_sql
         except Exception:
             result = None
