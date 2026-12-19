@@ -50,10 +50,11 @@ services:
       MEKO_MODE: ${MEKO_MODE:-cloud}
       DATABASE_URL: postgresql://yugabyte:${YB_PASSWORD:?set YB_PASSWORD in deploy/.env}@yb:5433/yugabyte
       MCP_PROXY_TOKEN: ${MCP_PROXY_TOKEN:?set MCP_PROXY_TOKEN in deploy/.env}
-      ANTIBODY_HMAC_KEY: ${ANTIBODY_HMAC_KEY:-mem-immune-demo-antibody-key-v1}
       MEKO_DATAPACK_MAP_FILE: /app/docs/evidence/rc3-meko-datapacks.json
       PROMOTION_MODE: ${PROMOTION_MODE:-maintainer_signoff}
       EXTERNAL_TIMEOUT_MS: ${EXTERNAL_TIMEOUT_MS:-10000}
+      ANTIBODY_HMAC_KEY: ${ANTIBODY_HMAC_KEY:?ANTIBODY_HMAC_KEY must be set}
+      CANARY_HMAC_KEY: ${CANARY_HMAC_KEY:?CANARY_HMAC_KEY must be set}
     depends_on:
       yb-init:
         condition: service_completed_successfully

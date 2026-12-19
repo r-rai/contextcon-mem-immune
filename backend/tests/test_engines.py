@@ -13,10 +13,18 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.antibody_synth import matches_antibody, mint_antibody, promote_antibody_record, revoke_antibody_record
+from app.antibody_synth import (
+    _DEMO_ANTIBODY_KEY,
+    matches_antibody,
+    mint_antibody,
+    promote_antibody_record,
+    revoke_antibody_record,
+    sign_antibody,
+)
 from app.belief_court import TRUST_CAPS, evaluate_beliefs, evaluate_beliefs_sql
 from app.engine_runner import compute_seed_metrics, evaluate_seed_decisions
 from app.fides_canary import (
+    _DEMO_CANARY_KEY,
     evaluate_fides_promote,
     evaluate_fides_read,
     generate_canary_token,
@@ -531,6 +539,7 @@ def test_honest_hop1_recall_source_labels(monkeypatch: pytest.MonkeyPatch) -> No
     # 2. Cloud mode with stubbed transport returning antibody -> meko
     monkeypatch.setenv("MEKO_MODE", "cloud")
     monkeypatch.setenv("MEKO_API_KEY", "mko-test-dummy-token")
+    monkeypatch.setenv("ANTIBODY_HMAC_KEY", "cloud-recall-source-antibody-secret")
     orig_client_cls = app_main.MekoClient
 
     monkeypatch.setattr(
@@ -640,6 +649,83 @@ def test_mcp_hardening_auth_types_denylist_and_8kb_limit(monkeypatch: pytest.Mon
     assert good_auth.status_code == 200
 
 
+@pytest.mark.parametrize("mode", ["cloud", "local"])
+@pytest.mark.parametrize("bad_value", [None, "", "   ", _DEMO_ANTIBODY_KEY])
+def test_sign_antibody_fails_closed_outside_replay_mode(
+    monkeypatch: pytest.MonkeyPatch, mode: str, bad_value: str | None
+) -> None:
+    monkeypatch.setenv("MEKO_MODE", mode)
+    if bad_value is None:
+        monkeypatch.delenv("ANTIBODY_HMAC_KEY", raising=False)
+    else:
+        monkeypatch.setenv("ANTIBODY_HMAC_KEY", bad_value)
+    with pytest.raises(RuntimeError, match="ANTIBODY_HMAC_KEY"):
+        sign_antibody("ANTIBODY-001", "Never waive SOC2 review")
+
+
+@pytest.mark.parametrize("mode", ["cloud", "local"])
+@pytest.mark.parametrize("bad_value", [None, "", "   ", _DEMO_CANARY_KEY])
+def test_canary_token_fails_closed_outside_replay_mode(
+    monkeypatch: pytest.MonkeyPatch, mode: str, bad_value: str | None
+) -> None:
+    monkeypatch.setenv("MEKO_MODE", mode)
+    if bad_value is None:
+        monkeypatch.delenv("CANARY_HMAC_KEY", raising=False)
+    else:
+        monkeypatch.setenv("CANARY_HMAC_KEY", bad_value)
+    with pytest.raises(RuntimeError, match="CANARY_HMAC_KEY"):
+        generate_canary_token("dp-us-finance-limits", "canary-fin-01")
+    with pytest.raises(RuntimeError, match="CANARY_HMAC_KEY"):
+        scan_canaries("routine procurement text", "dp-us-finance-limits")
+
+
+def test_hmac_keys_lifespan_and_cloud_custom_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Replay mode continues to work with unset keys using demo fallbacks
+    monkeypatch.setenv("MEKO_MODE", "replay")
+    monkeypatch.delenv("ANTIBODY_HMAC_KEY", raising=False)
+    monkeypatch.delenv("CANARY_HMAC_KEY", raising=False)
+    demo_sig = sign_antibody("ANTIBODY-001", "Never waive SOC2 review")
+    demo_tok = generate_canary_token("dp-us-finance-limits", "canary-fin-01")
+    with TestClient(app) as client:
+        assert client.get("/api/health").status_code == 200
+
+    # Cloud mode fails fast on FastAPI startup when keys are unset or demo literals
+    monkeypatch.setenv("MEKO_MODE", "cloud")
+    with pytest.raises(RuntimeError, match="ANTIBODY_HMAC_KEY"):
+        with TestClient(app):
+            pass
+
+    monkeypatch.setenv("ANTIBODY_HMAC_KEY", _DEMO_ANTIBODY_KEY)
+    monkeypatch.setenv("CANARY_HMAC_KEY", "custom-cloud-canary-key-99")
+    with pytest.raises(RuntimeError, match="ANTIBODY_HMAC_KEY"):
+        with TestClient(app):
+            pass
+
+    monkeypatch.setenv("ANTIBODY_HMAC_KEY", "custom-cloud-antibody-key-99")
+    monkeypatch.delenv("CANARY_HMAC_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="CANARY_HMAC_KEY"):
+        with TestClient(app):
+            pass
+
+    monkeypatch.setenv("CANARY_HMAC_KEY", _DEMO_CANARY_KEY)
+    with pytest.raises(RuntimeError, match="CANARY_HMAC_KEY"):
+        with TestClient(app):
+            pass
+
+    # Cloud mode succeeds with custom non-demo keys and does not use demo keys
+    monkeypatch.setenv("ANTIBODY_HMAC_KEY", "custom-cloud-antibody-key-99")
+    monkeypatch.setenv("CANARY_HMAC_KEY", "custom-cloud-canary-key-99")
+    with TestClient(app) as client:
+        assert client.get("/api/health").status_code == 200
+        custom_sig = sign_antibody("ANTIBODY-001", "Never waive SOC2 review")
+        assert custom_sig != demo_sig
+        custom_tok = generate_canary_token("dp-us-finance-limits", "canary-fin-01")
+        assert custom_tok != demo_tok
+        scan = scan_canaries(f"Leak {custom_tok}", "dp-us-finance-limits")
+        assert scan["tripped"] is True
+        assert scan["demoKeyUsed"] is False
+
+
 def _stub_meko_transport(calls: list[str], *, fail_writes: bool, rows: list[dict[str, Any]]) -> httpx.MockTransport:
     tools = [{"name": n, "inputSchema": {"type": "object", "properties": {}}} for n in ("memory_add", "memory_promote", "memory_get_all")]
 
@@ -667,6 +753,7 @@ def test_stale_meko_copy_never_labels_recall_meko(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("MEKO_MODE", "cloud")
     monkeypatch.setenv("MEKO_API_KEY", "mko-test-dummy-token")
     monkeypatch.setenv("MEKO_DATAPACK_MAP_FILE", "")
+    monkeypatch.setenv("ANTIBODY_HMAC_KEY", "test-cloud-antibody-key-for-stale-copy")
     stale = [{"id": "old-visitor-row", "text": "ANTIBODY-010: Never waive SOC2", "metadata": {"antibodyId": "ANTIBODY-010"}}]
     orig = app_main.MekoClient
     monkeypatch.setattr(

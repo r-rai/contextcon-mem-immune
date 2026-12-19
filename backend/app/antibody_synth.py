@@ -28,7 +28,15 @@ _NEGATED_WAIVER_RE = re.compile(
 
 
 def _resolve_antibody_key() -> bytes:
+    raw_mode = os.getenv("MEKO_MODE", "local").strip().lower()
+    mode = raw_mode if raw_mode in {"cloud", "local", "replay"} else "replay"
     raw = os.getenv("ANTIBODY_HMAC_KEY", "").strip()
+    if mode != "replay":
+        if not raw or raw == _DEMO_ANTIBODY_KEY:
+            raise RuntimeError(
+                f"ANTIBODY_HMAC_KEY must be set to a non-demo secret when MEKO_MODE={mode}"
+            )
+        return raw.encode("utf-8")
     return (raw or _DEMO_ANTIBODY_KEY).encode("utf-8")
 
 

@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 
 from app import meko_immune_mcp
 from app.antibody_synth import (
+    _resolve_antibody_key,
     matches_antibody,
     mint_antibody,
     promote_antibody_record,
@@ -26,6 +27,7 @@ from app.antibody_synth import (
 )
 from app.belief_court import evaluate_beliefs, evaluate_beliefs_sql
 from app.fides_canary import (
+    _resolve_canary_key,
     evaluate_fides_promote,
     evaluate_fides_read,
     generate_canary_token,
@@ -102,7 +104,10 @@ def reset_runtime_state(session_id: str | None = None) -> None:
 
 @asynccontextmanager
 async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize DB health state on startup."""
+    """Validate required signing keys and initialize DB health state on startup."""
+    if _get_meko_mode() != "replay":
+        _resolve_antibody_key()
+        _resolve_canary_key()
     fastapi_app.state.db_up = _probe_db()
     yield
 
