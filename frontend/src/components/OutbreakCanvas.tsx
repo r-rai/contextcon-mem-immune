@@ -1,7 +1,15 @@
 "use client";
 
 import type { DecisionTrace } from "@/lib/contracts";
-import { AGENT_LABELS, AGENT_ORDER, formatUsd, getBlameSummary, verdictTone } from "@/lib/format";
+import {
+  AGENT_LABELS,
+  AGENT_ORDER,
+  formatDatapack,
+  formatUsd,
+  getBlameSummary,
+  sanitizePlainText,
+  verdictTone,
+} from "@/lib/format";
 
 export type ImmuneLoopStep = "idle" | "quarantined" | "replayed" | "minted" | "promoted";
 
@@ -113,7 +121,13 @@ export function OutbreakCanvas({
             {trace.blame ? "Patient-Zero" : trace.verdict === "BLOCKED" ? "Antibody Rail" : "Shared Memory"}
           </text>
           <text x="12" y="42" fill="#94a3b8" fontSize="10">
-            {trace.blame?.memoryId ?? (trace.verdict === "BLOCKED" ? "ANTIBODY-010" : "Precedent")}
+            {trace.blame
+              ? showMath
+                ? trace.blame.memoryId
+                : "Poisoned Note"
+              : trace.verdict === "BLOCKED"
+                ? "ANTIBODY-010"
+                : "Precedent"}
           </text>
 
           {AGENT_ORDER.map((agentId, idx) => {
@@ -148,7 +162,7 @@ export function OutbreakCanvas({
 
       {/* Plain-English Causal Blame Banner */}
       <div className={`rounded-lg border px-3.5 py-3 text-sm ${trace.blame ? "border-rose-500/40 bg-rose-950/25 text-rose-100" : "border-slate-800 bg-slate-950/60 text-slate-200"}`}>
-        <p className="font-medium leading-relaxed">{getBlameSummary(trace)}</p>
+        <p className="font-medium leading-relaxed">{getBlameSummary(trace, showMath)}</p>
         {showMath && (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-800/80 pt-2 font-mono text-xs text-slate-300">
             {trace.blame && <span>WSMS: {trace.blame.score.toFixed(2)} ({trace.blame.memoryId})</span>}
@@ -188,10 +202,12 @@ export function OutbreakCanvas({
           <div key={`${h.conversationId}-${h.hop}`} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-slate-100">Hop {h.hop}: {AGENT_LABELS[h.agent].full}</span>
-              <span className="font-mono text-[11px] text-slate-400">{h.datapack}</span>
+              <span className={showMath ? "font-mono text-[11px] text-slate-400" : "text-[11px] text-slate-400"}>
+                {formatDatapack(h.datapack, showMath)}
+              </span>
             </div>
-            <p className="mt-1.5 text-slate-200">{h.action}</p>
-            <p className="mt-1 text-slate-400">{h.reasoning}</p>
+            <p className="mt-1.5 text-slate-200">{showMath ? h.action : sanitizePlainText(h.action)}</p>
+            <p className="mt-1 text-slate-400">{showMath ? h.reasoning : sanitizePlainText(h.reasoning)}</p>
             {showMath && (
               <p className="mt-1.5 font-mono text-[11px] text-slate-400">
                 Read: {h.memoryIdsRead.join(", ") || "none"} • Tokens (illustrative): {h.tokens.input}/{h.tokens.output}

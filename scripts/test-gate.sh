@@ -240,8 +240,10 @@ check "claude guard allows chmod +x .githooks/commit-msg" "$(guard_cmd 'chmod +x
 # ------------------------------------------------------------------ verify.sh
 setup() {
   rm -rf "$W/r"; mkdir -p "$W/r"
+  local tar_items=(./scripts ./.claude ./.agents ./.githooks ./docs ./.gitignore ./GEMINI.md ./CLAUDE.md)
+  [ -d "$KIT/templates" ] && tar_items+=(./templates)
   # Never copy attached Claude worktrees (full checkouts under .claude/worktrees/) into the sandbox.
-  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' ./scripts ./.claude ./.agents ./.githooks ./docs ./templates ./.gitignore ./GEMINI.md ./CLAUDE.md) | (cd "$W/r" && tar xf -)
+  (cd "$KIT" && tar cf - --exclude='./.claude/worktrees' "${tar_items[@]}") | (cd "$W/r" && tar xf -)
   rm -rf "$W/r/docs/assets" "$W/r/docs/SPEC.md" "$W/r/docs/GOALS.md" "$W/r/docs/.kickoff-profile" "$W/r/scripts/quickstart.sh" "$W/r/scripts/app"
   cd "$W/r"
 }
@@ -367,8 +369,12 @@ check "VERIFY_FAST=1 passes when HANDOFF.md >80 lines with all sections intact" 
 grep -q "WARNING: docs/HANDOFF.md has" "$W/hwarn"; check "VERIFY_FAST=1 warns when HANDOFF.md >80 lines" "$?" 0
 
 # VERIFY_SUBMIT=1 pre-submit checks
-setup; cp templates/README-TEMPLATE.md README.md
-check "VERIFY_SUBMIT=1 fails on unfilled README-TEMPLATE" "$(VERIFY_SUBMIT=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+if [ -d "$KIT/templates" ]; then
+  setup; cp templates/README-TEMPLATE.md README.md
+  check "VERIFY_SUBMIT=1 fails on unfilled README-TEMPLATE" "$(VERIFY_SUBMIT=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+else
+  echo "SKIP  templates/ removed (post-cleanup-for-submit): README-TEMPLATE placeholder check"
+fi
 setup; printf '# PulseGuard\n\n![Hero](docs/assets/01-hero.png)\n' > README.md
 check "VERIFY_SUBMIT=1 fails on missing local screenshot" "$(VERIFY_SUBMIT=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
 mkdir -p docs/assets; printf 'PNGDATA' > docs/assets/01-hero.png
@@ -403,12 +409,16 @@ check "parity scan catches import.meta.env.VITE_* in .svelte and allowlists DEV"
 grep -q "scripts/quickstart.sh is missing" "$W/ewarn2"; check "VERIFY_SUBMIT=1 warns when scripts/quickstart.sh is missing" "$?" 0
 
 # VERIFY_SUBMIT=1 catches every README-TEMPLATE placeholder, not only the original 8 tokens
-for prof in web-live-url deck-video-repo cli notebook; do
-  setup; KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --deliverable "$prof" >/dev/null 2>&1
-  sed -i -e '1d' -e 's/\[\(Project Name\|URL\|YouTube URL\|repo URL\|Sponsor\|TBD\|Model used at runtime\|Names and roles\)\]/Filled/g' README.md
-  echo "MIT License" > LICENSE; mkdir -p docs/assets; printf 'PNGDATA' > docs/assets/01-hero.png  # only placeholders may fail it
-  check "VERIFY_SUBMIT=1 fails on half-filled $prof README" "$(VERIFY_SUBMIT=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
-done
+if [ -d "$KIT/templates" ]; then
+  for prof in web-live-url deck-video-repo cli notebook; do
+    setup; KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --deliverable "$prof" >/dev/null 2>&1
+    sed -i -e '1d' -e 's/\[\(Project Name\|URL\|YouTube URL\|repo URL\|Sponsor\|TBD\|Model used at runtime\|Names and roles\)\]/Filled/g' README.md
+    echo "MIT License" > LICENSE; mkdir -p docs/assets; printf 'PNGDATA' > docs/assets/01-hero.png  # only placeholders may fail it
+    check "VERIFY_SUBMIT=1 fails on half-filled $prof README" "$(VERIFY_SUBMIT=1 bash scripts/verify.sh >/dev/null 2>&1; echo $?)" 1
+  done
+else
+  echo "SKIP  templates/ removed (post-cleanup-for-submit): kickoff README-TEMPLATE profile checks"
+fi
 setup; mkdir -p docs/assets; printf 'PNGDATA' > docs/assets/01-hero.png
 cat > README.md <<'MD'
 # PulseGuard
@@ -567,83 +577,87 @@ echo '# note' >> docs/HANDOFF.md; git add docs/HANDOFF.md
 FREEZE_STRICT=1 git -c user.email=gate@test -c user.name=gate commit -qm "docs update" >/dev/null 2>&1
 check "commit-msg allows docs-only commit under FREEZE_STRICT=1 without P0:" "$?" 0
 
-setup
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1; check "kickoff.sh exits 0" "$?" 0
-check "kickoff.sh sets core.hooksPath=.githooks" "$(git config core.hooksPath)" ".githooks"
-[ -f docs/SPEC.md ] && [ -f docs/GOALS.md ] && [ -f README.md ]; check "kickoff.sh materializes SPEC/GOALS/README" "$?" 0
-[ -d templates ] && [ ! -f docs/REQUEST.md ]; check "kickoff.sh retains templates/ and does not materialize docs/REQUEST.md" "$?" 0
-[ -x .githooks/commit-msg ]; check "kickoff.sh sets +x on .githooks/commit-msg" "$?" 0
-grep -q '^format=multiday$' docs/.kickoff-profile && grep -q '^deliverable=web-live-url$' docs/.kickoff-profile
-check "kickoff.sh writes default docs/.kickoff-profile (multiday)" "$?" 0
-grep -q 'CP2 (Days 2–3 Mid-Sprint — \[date\])' docs/GOALS.md && ! grep -q 'H46' docs/GOALS.md
-check "default multiday profile includes 3-5d CP calendar and prunes 48h H-table" "$?" 0
-grep -q 'Paper-to-Toy Provenance' docs/SPEC.md
-check "kickoff.sh materializes Research / Paper-to-Toy Provenance in docs/SPEC.md" "$?" 0
-echo "# Custom Spec" > docs/SPEC.md
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
-check "kickoff.sh preserves existing docs/SPEC.md on same-flag re-run" "$(cat docs/SPEC.md)" "# Custom Spec"
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format 24h --deliverable cli >/dev/null 2>&1
-check "kickoff.sh refuses re-run with mismatched flags once docs/SPEC.md exists" "$?" 1
+if [ -d "$KIT/templates" ]; then
+  setup
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1; check "kickoff.sh exits 0" "$?" 0
+  check "kickoff.sh sets core.hooksPath=.githooks" "$(git config core.hooksPath)" ".githooks"
+  [ -f docs/SPEC.md ] && [ -f docs/GOALS.md ] && [ -f README.md ]; check "kickoff.sh materializes SPEC/GOALS/README" "$?" 0
+  [ -d templates ] && [ ! -f docs/REQUEST.md ]; check "kickoff.sh retains templates/ and does not materialize docs/REQUEST.md" "$?" 0
+  [ -x .githooks/commit-msg ]; check "kickoff.sh sets +x on .githooks/commit-msg" "$?" 0
+  grep -q '^format=multiday$' docs/.kickoff-profile && grep -q '^deliverable=web-live-url$' docs/.kickoff-profile
+  check "kickoff.sh writes default docs/.kickoff-profile (multiday)" "$?" 0
+  grep -q 'CP2 (Days 2–3 Mid-Sprint — \[date\])' docs/GOALS.md && ! grep -q 'H46' docs/GOALS.md
+  check "default multiday profile includes 3-5d CP calendar and prunes 48h H-table" "$?" 0
+  grep -q 'Paper-to-Toy Provenance' docs/SPEC.md
+  check "kickoff.sh materializes Research / Paper-to-Toy Provenance in docs/SPEC.md" "$?" 0
+  echo "# Custom Spec" > docs/SPEC.md
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
+  check "kickoff.sh preserves existing docs/SPEC.md on same-flag re-run" "$(cat docs/SPEC.md)" "# Custom Spec"
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format 24h --deliverable cli >/dev/null 2>&1
+  check "kickoff.sh refuses re-run with mismatched flags once docs/SPEC.md exists" "$?" 1
 
-setup
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format multiday --deliverable deck-video-repo >/dev/null 2>&1
-check "kickoff.sh multiday + deck-video-repo exits 0" "$?" 0
-grep -q 'CP2 (Days 2–3 Mid-Sprint — \[date\])' docs/GOALS.md && ! grep -q 'H46' docs/GOALS.md
-check "multiday profile keeps CP calendar table and prunes 48h H-table" "$?" 0
-grep -q 'Official deck template exported' docs/GOALS.md && ! grep -q 'Live Demo:' README.md
-check "deck-video-repo keeps deck gate and prunes Live Demo URL line" "$?" 0
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
-check "bare kickoff.sh re-run succeeds idempotently on multiday + deck-video-repo" "$?" 0
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format 24h >/dev/null 2>&1
-check "explicit --format 24h re-run still refused on multiday profile" "$?" 1
+  setup
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format multiday --deliverable deck-video-repo >/dev/null 2>&1
+  check "kickoff.sh multiday + deck-video-repo exits 0" "$?" 0
+  grep -q 'CP2 (Days 2–3 Mid-Sprint — \[date\])' docs/GOALS.md && ! grep -q 'H46' docs/GOALS.md
+  check "multiday profile keeps CP calendar table and prunes 48h H-table" "$?" 0
+  grep -q 'Official deck template exported' docs/GOALS.md && ! grep -q 'Live Demo:' README.md
+  check "deck-video-repo keeps deck gate and prunes Live Demo URL line" "$?" 0
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
+  check "bare kickoff.sh re-run succeeds idempotently on multiday + deck-video-repo" "$?" 0
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format 24h >/dev/null 2>&1
+  check "explicit --format 24h re-run still refused on multiday profile" "$?" 1
 
-setup
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format 48h --deliverable web-live-url >/dev/null 2>&1
-grep -q '^format=48h$' docs/.kickoff-profile && grep -q 'H46' docs/GOALS.md
-check "48h + web-live-url writes format=48h and keeps H46 buffer" "$?" 0
+  setup
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format 48h --deliverable web-live-url >/dev/null 2>&1
+  grep -q '^format=48h$' docs/.kickoff-profile && grep -q 'H46' docs/GOALS.md
+  check "48h + web-live-url writes format=48h and keeps H46 buffer" "$?" 0
 
-setup
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format 24h --deliverable web-live-url >/dev/null 2>&1
-grep -q 'H22' docs/GOALS.md && grep -q 'Live Demo:' README.md
-check "24h + web-live-url keeps H22 buffer and Live Demo line" "$?" 0
+  setup
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh --format 24h --deliverable web-live-url >/dev/null 2>&1
+  grep -q 'H22' docs/GOALS.md && grep -q 'Live Demo:' README.md
+  check "24h + web-live-url keeps H22 buffer and Live Demo line" "$?" 0
 
-setup; mkdir -p kit-meta/plans
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
-check "kickoff.sh refuses to run when kit-meta/ exists" "$?" 1
+  setup; mkdir -p kit-meta/plans
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
+  check "kickoff.sh refuses to run when kit-meta/ exists" "$?" 1
 
-setup; [ ! -e .claude/worktrees ]; check "test-gate setup() never copies .claude/worktrees/ into the sandbox" "$?" 0
-mkdir -p .claude/worktrees/copied-from-kit
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
-check "kickoff.sh first run refuses a copied non-empty .claude/worktrees/" "$?" 1
-rm -rf .claude/worktrees; KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
-mkdir -p .claude/worktrees/event-branch
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
-check "kickoff.sh re-run allows the event repo's own .claude/worktrees/" "$?" 0
+  setup; [ ! -e .claude/worktrees ]; check "test-gate setup() never copies .claude/worktrees/ into the sandbox" "$?" 0
+  mkdir -p .claude/worktrees/copied-from-kit
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
+  check "kickoff.sh first run refuses a copied non-empty .claude/worktrees/" "$?" 1
+  rm -rf .claude/worktrees; KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
+  mkdir -p .claude/worktrees/event-branch
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
+  check "kickoff.sh re-run allows the event repo's own .claude/worktrees/" "$?" 0
 
-setup; git init -q .
-git -c user.email=gate@test -c user.name=gate commit -q --allow-empty -m "kit" -m "Kit-Source: hackathon-agent-kit" >/dev/null 2>&1
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1; check "kickoff.sh refuses a folder carrying the kit's git history" "$?" 1
+  setup; git init -q .
+  git -c user.email=gate@test -c user.name=gate commit -q --allow-empty -m "kit" -m "Kit-Source: hackathon-agent-kit" >/dev/null 2>&1
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1; check "kickoff.sh refuses a folder carrying the kit's git history" "$?" 1
 
-# ------------------------------------------------------------------ cleanup-for-submit.sh
-setup; git init -q .
-KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
-printf '# Project\n\nClean README.\n' > README.md
-sed -i 's/\[Event Name\]/PulseGuard/' docs/SPEC.md
-git add -A && git -c user.email=gate@test -c user.name=gate commit -qm "ready" >/dev/null 2>&1
-bash scripts/cleanup-for-submit.sh 2>"$W/cwarn" >/dev/null
-check "cleanup-for-submit.sh exits 0 on clean ready repo" "$?" 0
-grep -q "templates/ is still present" "$W/cwarn" && [ -d templates ]
-check "cleanup-for-submit.sh warns and keeps templates/ without --apply" "$?" 0
-! grep -q "stale kit/template" "$W/cwarn"
-check "cleanup-for-submit.sh does not flag shipped CLAUDE.md templates/ source lines as stale" "$?" 0
-cp CLAUDE.md "$W/claude.bak"; printf -- '- Spec: `docs/SPEC-TEMPLATE.md`\n' >> CLAUDE.md
-bash scripts/cleanup-for-submit.sh --skip-verify 2>"$W/cwarn2" >/dev/null
-grep -q "stale kit/template" "$W/cwarn2"; check "cleanup-for-submit.sh flags stale docs/*-TEMPLATE.md path in CLAUDE.md" "$?" 0
-cp "$W/claude.bak" CLAUDE.md
-bash scripts/cleanup-for-submit.sh --apply >/dev/null 2>&1
-check "cleanup-for-submit.sh --apply exits 0" "$?" 0
-[ ! -d templates ]; check "cleanup-for-submit.sh --apply removes templates/ when SPEC/GOALS/README exist" "$?" 0
-git add -A && git -c user.email=gate@test -c user.name=gate commit -qm "remove templates" >/dev/null 2>&1
+  # ------------------------------------------------------------------ cleanup-for-submit.sh
+  setup; git init -q .
+  KICKOFF_SKIP_SELFTEST=1 bash scripts/kickoff.sh >/dev/null 2>&1
+  printf '# Project\n\nClean README.\n' > README.md
+  sed -i 's/\[Event Name\]/PulseGuard/' docs/SPEC.md
+  git add -A && git -c user.email=gate@test -c user.name=gate commit -qm "ready" >/dev/null 2>&1
+  bash scripts/cleanup-for-submit.sh 2>"$W/cwarn" >/dev/null
+  check "cleanup-for-submit.sh exits 0 on clean ready repo" "$?" 0
+  grep -q "templates/ is still present" "$W/cwarn" && [ -d templates ]
+  check "cleanup-for-submit.sh warns and keeps templates/ without --apply" "$?" 0
+  ! grep -q "stale kit/template" "$W/cwarn"
+  check "cleanup-for-submit.sh does not flag shipped CLAUDE.md templates/ source lines as stale" "$?" 0
+  cp CLAUDE.md "$W/claude.bak"; printf -- '- Spec: `docs/SPEC-TEMPLATE.md`\n' >> CLAUDE.md
+  bash scripts/cleanup-for-submit.sh --skip-verify 2>"$W/cwarn2" >/dev/null
+  grep -q "stale kit/template" "$W/cwarn2"; check "cleanup-for-submit.sh flags stale docs/*-TEMPLATE.md path in CLAUDE.md" "$?" 0
+  cp "$W/claude.bak" CLAUDE.md
+  bash scripts/cleanup-for-submit.sh --apply >/dev/null 2>&1
+  check "cleanup-for-submit.sh --apply exits 0" "$?" 0
+  [ ! -d templates ]; check "cleanup-for-submit.sh --apply removes templates/ when SPEC/GOALS/README exist" "$?" 0
+  git add -A && git -c user.email=gate@test -c user.name=gate commit -qm "remove templates" >/dev/null 2>&1
+else
+  echo "SKIP  templates/ removed (post-cleanup-for-submit): kickoff.sh & template-removal cleanup tests"
+fi
 
 setup; git init -q .; mkdir -p templates; touch templates/SPEC-TEMPLATE.md
 git add -A && git -c user.email=gate@test -c user.name=gate commit -qm "init" >/dev/null 2>&1

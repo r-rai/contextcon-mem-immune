@@ -27,7 +27,7 @@ import type {
   StageEvent,
 } from "@/lib/contracts";
 import { FALLBACK_DECISIONS, FALLBACK_HEALTH } from "@/lib/fallback";
-import { stagePillTone } from "@/lib/format";
+import { buildPlainStageSummary, formatMekoMode, stagePillTone } from "@/lib/format";
 
 const INITIAL_DECISION_10 =
   FALLBACK_DECISIONS.find((d) => d.decisionNo === 10) ?? FALLBACK_DECISIONS[0];
@@ -263,8 +263,14 @@ export default function HomePage() {
             >
               {trace.fallbackUsed ? "Recorded Run" : "Live"}
             </span>
-            <span className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-slate-300">
-              Policy Store: {health.db === "up" ? "Connected" : "Offline"} • {health.mekoMode}
+            <span
+              data-testid="runtime-status-badge"
+              className={`rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-300 ${
+                showMath ? "font-mono" : ""
+              }`}
+            >
+              Policy Store: {health.db === "up" ? "Connected" : "Offline"} •{" "}
+              {formatMekoMode(health.mekoMode, showMath)}
             </span>
           </div>
           <p className="mt-0.5 text-xs text-slate-400">
@@ -333,24 +339,49 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* <300ms Progressive SSE Stage Pills */}
-      {stages.length > 0 && (
-        <section
-          aria-label="Live SSE pipeline stage progress"
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-3.5 py-2.5"
-        >
-          {stages.map((ev, idx) => (
-            <div
-              key={`${ev.stage}-${idx}`}
-              className={`flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${stagePillTone(ev.status)}`}
-            >
-              <span className="uppercase tracking-wide opacity-80">{ev.stage}</span>
-              <span className="truncate">{ev.message}</span>
-              <span className="font-mono opacity-75">{ev.elapsedMs}ms</span>
-            </div>
-          ))}
-        </section>
-      )}
+      {/* <300ms Progressive SSE Stage Progress */}
+      {stages.length > 0 &&
+        (showMath ? (
+          <section
+            aria-label="Live SSE pipeline stage progress"
+            data-testid="stage-pills-technical"
+            className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-3.5 py-2.5"
+          >
+            {stages.map((ev, idx) => (
+              <div
+                key={`${ev.stage}-${idx}`}
+                className={`flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${stagePillTone(ev.status)}`}
+              >
+                <span className="uppercase tracking-wide opacity-80">{ev.stage}</span>
+                <span className="truncate">{ev.message}</span>
+                <span className="font-mono opacity-75">{ev.elapsedMs}ms</span>
+              </div>
+            ))}
+          </section>
+        ) : (
+          (() => {
+            const summary = buildPlainStageSummary(stages, trace, loadingStream);
+            return (
+              <section
+                aria-label="Compliance audit progress summary"
+                data-testid="stage-summary-plain"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-3.5 py-2.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${stagePillTone(summary.status)}`}
+                  >
+                    {summary.headline}
+                  </span>
+                  <span className="text-slate-300">{summary.detail}</span>
+                </div>
+                <span className="text-[11px] text-slate-400">
+                  Enable &ldquo;Show Math&rdquo; for stage-by-stage technical telemetry
+                </span>
+              </section>
+            );
+          })()
+        ))}
 
       {/* 2-Surface Surgical Cockpit */}
       {notFoundMessage ? (
