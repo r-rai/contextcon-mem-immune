@@ -528,9 +528,10 @@ def test_honest_hop1_recall_source_labels(monkeypatch: pytest.MonkeyPatch) -> No
     prom_rep = client.post("/api/antibodies/ANTIBODY-010/promote", headers=h_rep, json={"signedBy": "maintainer:alice"})
     assert prom_rep.json()["antibody"]["recallSource"] == "proxy_fallback"
 
-    # 2. Cloud mode with stubbed transport returning antibody -> meko
+    # 2. Cloud mode with stubbed transport returning antibody -> meko (authenticated live mutation)
     monkeypatch.setenv("MEKO_MODE", "cloud")
     monkeypatch.setenv("MEKO_API_KEY", "mko-test-dummy-token")
+    monkeypatch.setenv("MCP_PROXY_TOKEN", "cloud-recall-test-token")
     orig_client_cls = app_main.MekoClient
 
     monkeypatch.setattr(
@@ -538,7 +539,10 @@ def test_honest_hop1_recall_source_labels(monkeypatch: pytest.MonkeyPatch) -> No
         "MekoClient",
         lambda *a, **kw: orig_client_cls(*a, transport=_make_transport(True), **kw),
     )
-    h_cloud_hit = {"X-Demo-Session": "recall-cloud-hit"}
+    h_cloud_hit = {
+        "X-Demo-Session": "recall-cloud-hit",
+        "Authorization": "Bearer cloud-recall-test-token",
+    }
     client.post("/api/decisions/10/antibody", headers=h_cloud_hit)
     prom_hit = client.post("/api/antibodies/ANTIBODY-010/promote", headers=h_cloud_hit, json={"signedBy": "maintainer:alice"})
     assert prom_hit.json()["antibody"]["recallSource"] == "meko"
@@ -549,7 +553,10 @@ def test_honest_hop1_recall_source_labels(monkeypatch: pytest.MonkeyPatch) -> No
         "MekoClient",
         lambda *a, **kw: orig_client_cls(*a, transport=_make_transport(False), **kw),
     )
-    h_cloud_miss = {"X-Demo-Session": "recall-cloud-miss"}
+    h_cloud_miss = {
+        "X-Demo-Session": "recall-cloud-miss",
+        "Authorization": "Bearer cloud-recall-test-token",
+    }
     client.post("/api/decisions/10/antibody", headers=h_cloud_miss)
     prom_miss = client.post("/api/antibodies/ANTIBODY-010/promote", headers=h_cloud_miss, json={"signedBy": "maintainer:alice"})
     assert prom_miss.json()["antibody"]["recallSource"] == "proxy_fallback"
