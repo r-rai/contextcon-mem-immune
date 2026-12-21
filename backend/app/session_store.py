@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
+from pathlib import Path
 from typing import Any
 
 from app.fides_canary import scan_canaries
-from app.meko_client import MekoClient
+from app.meko_client import load_seed_template
 from app.schemas import GENESIS_SHA256, DecisionTrace, compute_receipt_sha256
 
 MAX_SESSIONS = 200
@@ -76,8 +77,9 @@ class ImmuneProxyState:
 class RuntimeImmuneStore:
     """Per-session immune store synced lazily from seed/demo-data.json."""
 
-    def __init__(self, proxy_state: ImmuneProxyState) -> None:
+    def __init__(self, proxy_state: ImmuneProxyState, *, seed_path: Path | None = None) -> None:
         self.proxy_state = proxy_state
+        self._seed_path = seed_path
         self.decisions: list[DecisionTrace] = []
         self.memories: list[dict[str, Any]] = []
         self.quarantine_log: dict[str, dict[str, Any]] = {}
@@ -86,19 +88,17 @@ class RuntimeImmuneStore:
     def ensure_loaded(self) -> None:
         if self.initialized:
             return
-        client = MekoClient()
-        seed = client.load_seed()
-        self.decisions = [d.model_copy(deep=True) for d in seed.decisions]
-        self.memories = [m.model_dump(mode="json", by_alias=True) for m in seed.memories]
-        for d in self.decisions:
-            if d.quarantine is not None:
-                self.proxy_state.deny_ids.add(d.quarantine.memory_id)
-            if d.antibody is not None and d.antibody.promoted_at:
-                ab_dict = d.antibody.model_dump(mode="json", by_alias=True)
-                ab_dict["datapack"] = "dp-eu-vendor-intake"
-                self.proxy_state.antibodies[d.antibody.id] = ab_dict
-                if d.antibody.revoked:
-                    self.proxy_state.revoked_antibodies.add(d.antibody.id)
+        template = load_seed_template(self._seed_path)
+        self.decisions = list(template.seed.decisions)
+        self.memories = list(template.memories)
+        if template.quarantine_memory_ids:
+            self.proxy_state.deny_ids.update(template.quarantine_memory_ids)
+        for ab_dict in template.promoted_antibodies:
+            ab_copy = dict(ab_dict)
+            ab_id = str(ab_copy["id"])
+            self.proxy_state.antibodies[ab_id] = ab_copy
+            if ab_copy.get("revoked"):
+                self.proxy_state.revoked_antibodies.add(ab_id)
         self.initialized = True
 
     def reset(self) -> None:

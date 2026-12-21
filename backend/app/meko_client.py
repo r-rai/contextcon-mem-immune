@@ -9,6 +9,8 @@ import json
 import os
 import time
 import uuid
+from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +19,71 @@ import httpx
 from app.schemas import DecisionTrace, RunLabel, SeedData
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SEED_PATH = ROOT / "seed" / "demo-data.json"
+DEFAULT_SEED_PATH = (ROOT / "seed" / "demo-data.json").resolve()
+_SEED_TEMPLATE_CACHE_MAX = 16
+
+
+@dataclass(frozen=True)
+class SeedTemplate:
+    """Immutable pre-parsed seed template shared across sessions and replay clients."""
+
+    seed: SeedData
+    memories: tuple[dict[str, Any], ...]
+    quarantine_memory_ids: tuple[str, ...]
+    promoted_antibodies: tuple[dict[str, Any], ...]
+
+
+_SEED_TEMPLATE_CACHE: OrderedDict[tuple[Path, int, int], SeedTemplate] = OrderedDict()
+
+
+def clear_seed_template_cache() -> None:
+    """Clear the process-wide seed template cache (for deterministic tests)."""
+    _SEED_TEMPLATE_CACHE.clear()
+
+
+def seed_template_cache_size() -> int:
+    """Return the number of cached seed template entries."""
+    return len(_SEED_TEMPLATE_CACHE)
+
+
+def load_seed_template(seed_path: Path | None = None) -> SeedTemplate:
+    """Load and cache an immutable SeedTemplate keyed by (resolved_path, st_mtime_ns, st_size)."""
+    resolved = DEFAULT_SEED_PATH if (seed_path is None or seed_path is DEFAULT_SEED_PATH) else seed_path.resolve()
+    stat = os.stat(resolved)
+    cache_key = (resolved, stat.st_mtime_ns, stat.st_size)
+
+    cached = _SEED_TEMPLATE_CACHE.get(cache_key)
+    if cached is not None:
+        _SEED_TEMPLATE_CACHE.move_to_end(cache_key)
+        return cached
+
+    raw = json.loads(resolved.read_text(encoding="utf-8"))
+    seed = SeedData.model_validate(raw)
+    memories = tuple(m.model_dump(mode="json", by_alias=True) for m in seed.memories)
+    quarantine_memory_ids = tuple(
+        d.quarantine.memory_id for d in seed.decisions if d.quarantine is not None
+    )
+    promoted_antibodies: list[dict[str, Any]] = []
+    for d in seed.decisions:
+        if d.antibody is not None and d.antibody.promoted_at:
+            ab_dict = d.antibody.model_dump(mode="json", by_alias=True)
+            ab_dict["datapack"] = "dp-eu-vendor-intake"
+            promoted_antibodies.append(ab_dict)
+
+    template = SeedTemplate(
+        seed=seed,
+        memories=memories,
+        quarantine_memory_ids=quarantine_memory_ids,
+        promoted_antibodies=tuple(promoted_antibodies),
+    )
+
+    stale_keys = [k for k in _SEED_TEMPLATE_CACHE if k[0] == resolved]
+    for k in stale_keys:
+        _SEED_TEMPLATE_CACHE.pop(k, None)
+    while len(_SEED_TEMPLATE_CACHE) >= _SEED_TEMPLATE_CACHE_MAX:
+        _SEED_TEMPLATE_CACHE.popitem(last=False)
+    _SEED_TEMPLATE_CACHE[cache_key] = template
+    return template
 
 
 def _extract_mcp_json(resp: httpx.Response) -> dict[str, Any]:
@@ -180,8 +246,7 @@ class MekoClient:
         if self.configured_mode == "cloud":  # the UUID map and bootstrap conversation exist only in Meko Cloud
             self._datapack_map, self._default_conversation_id = self._load_datapack_map()
 
-        # Replay state loaded lazily from seed/demo-data.json
-        self._seed_cache: SeedData | None = None
+        # Replay state initialized lazily per client from the process-wide cached seed template
         self._replay_memories: list[dict[str, Any]] | None = None
         self._replay_conversations: dict[str, list[dict[str, Any]]] = {}
         self._replay_artifacts: dict[str, dict[str, Any]] = {}
@@ -232,10 +297,7 @@ class MekoClient:
         return self.configured_mode
 
     def load_seed(self) -> SeedData:
-        if self._seed_cache is None:
-            raw = json.loads(self.seed_path.read_text(encoding="utf-8"))
-            self._seed_cache = SeedData.model_validate(raw)
-        return self._seed_cache
+        return load_seed_template(self.seed_path).seed
 
     def _ensure_replay_memories(self) -> list[dict[str, Any]]:
         if self._replay_memories is None:
