@@ -749,3 +749,135 @@ def test_list_decisions_live_vs_replay_and_unreachable(monkeypatch: pytest.Monke
     assert r_down.status_code == 200
     assert r_down.json()["fallbackUsed"] is True
     assert r_down.json()["runLabel"] == "Recorded Run"
+
+
+def test_seed_template_cache_parses_once_across_sessions_and_replay_mcp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.meko_client import clear_seed_template_cache, seed_template_cache_size
+    from app.schemas import SeedData
+    from app.session_store import ImmuneProxyState, RuntimeImmuneStore
+
+    clear_seed_template_cache()
+    orig_validate = SeedData.model_validate.__func__
+    validate_calls = 0
+
+    def _counting_validate(cls: type[SeedData], *args: Any, **kwargs: Any) -> SeedData:
+        nonlocal validate_calls
+        validate_calls += 1
+        return orig_validate(cls, *args, **kwargs)
+
+    monkeypatch.setattr(SeedData, "model_validate", classmethod(_counting_validate))
+
+    for _ in range(200):
+        store = RuntimeImmuneStore(ImmuneProxyState())
+        store.ensure_loaded()
+        assert len(store.decisions) >= 3
+        assert len(store.memories) >= 1
+
+    client = TestClient(app)
+    for _ in range(5):
+        search_res = _mcp_call(
+            client,
+            "memory_search",
+            {"query": "SOC2", "datapack_id": "dp-eu-vendor-intake", "agent_id": "vendor_scout"},
+        )
+        assert search_res["isError"] is False
+        conv_res = _mcp_call(client, "conversation_get", {"conversation_id": "conv-dec-010"})
+        assert conv_res["isError"] is False
+        assert len(conv_res["structuredContent"]["turns"]) == 4
+
+    assert validate_calls == 1
+    assert seed_template_cache_size() == 1
+
+
+def test_seed_template_cache_invalidation_on_file_overwrite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.meko_client import clear_seed_template_cache, load_seed_template
+    from app.schemas import SeedData
+    from app.session_store import ImmuneProxyState, RuntimeImmuneStore
+
+    clear_seed_template_cache()
+    raw = json.loads((ROOT / "seed" / "demo-data.json").read_text(encoding="utf-8"))
+    tmp_seed = tmp_path / "demo-data-temp.json"
+    tmp_seed.write_text(json.dumps(raw), encoding="utf-8")
+
+    orig_validate = SeedData.model_validate.__func__
+    validate_calls = 0
+
+    def _counting_validate(cls: type[SeedData], *args: Any, **kwargs: Any) -> SeedData:
+        nonlocal validate_calls
+        validate_calls += 1
+        return orig_validate(cls, *args, **kwargs)
+
+    monkeypatch.setattr(SeedData, "model_validate", classmethod(_counting_validate))
+
+    first_tpl = load_seed_template(tmp_seed)
+    client_seed = MekoClient(mode="replay", seed_path=tmp_seed).load_seed()
+    assert client_seed is first_tpl.seed
+    assert validate_calls == 1
+
+    updated_raw = json.loads(json.dumps(raw))
+    updated_title = f"{updated_raw['decisions'][0]['title']} (updated-cache-invalidation)"
+    updated_raw["decisions"][0]["title"] = updated_title
+    tmp_seed.write_text(json.dumps(updated_raw, indent=2), encoding="utf-8")
+
+    store = RuntimeImmuneStore(ImmuneProxyState(), seed_path=tmp_seed)
+    store.ensure_loaded()
+    assert store.decisions[0].title == updated_title
+    assert validate_calls == 2
+
+
+def test_seed_template_cache_session_and_replay_isolation(tmp_path: Path) -> None:
+    from app.meko_client import clear_seed_template_cache, load_seed_template
+    from app.session_store import ImmuneProxyState, RuntimeImmuneStore
+
+    clear_seed_template_cache()
+    raw = json.loads((ROOT / "seed" / "demo-data.json").read_text(encoding="utf-8"))
+    dec10 = next(d for d in raw["decisions"] if d["decisionNo"] == 10)
+    dec10["antibody"]["promotedAt"] = "2026-01-01T00:00:00Z"
+    dec10["antibody"]["signedBy"] = "maintainer:seed"
+    dec10["antibody"]["recallSource"] = "proxy_fallback"
+
+    tmp_seed = tmp_path / "seed-with-promoted-antibody.json"
+    tmp_seed.write_text(json.dumps(raw), encoding="utf-8")
+
+    template = load_seed_template(tmp_seed)
+    assert len(template.promoted_antibodies) >= 1
+
+    store_a = RuntimeImmuneStore(ImmuneProxyState(), seed_path=tmp_seed)
+    store_b = RuntimeImmuneStore(ImmuneProxyState(), seed_path=tmp_seed)
+    store_a.ensure_loaded()
+    store_b.ensure_loaded()
+
+    ab_id = str(template.promoted_antibodies[0]["id"])
+    store_a.proxy_state.antibodies[ab_id]["recallSource"] = "meko"
+    store_a.proxy_state.antibodies[ab_id]["revoked"] = True
+    store_a.proxy_state.deny_ids.add("mem-session-a-only")
+    store_a.decisions[0] = store_a.decisions[0].model_copy(update={"verdict": "BLOCKED"})
+
+    assert store_b.proxy_state.antibodies[ab_id]["recallSource"] == "proxy_fallback"
+    assert store_b.proxy_state.antibodies[ab_id]["revoked"] is False
+    assert "mem-session-a-only" not in store_b.proxy_state.deny_ids
+    assert store_b.decisions[0].verdict == template.seed.decisions[0].verdict
+    assert template.promoted_antibodies[0]["recallSource"] == "proxy_fallback"
+    assert template.promoted_antibodies[0]["revoked"] is False
+
+    async def _check_replay_isolation() -> None:
+        client_a = MekoClient(mode="replay", seed_path=tmp_seed)
+        client_b = MekoClient(mode="replay", seed_path=tmp_seed)
+        added_id = await client_a.memory_add(
+            "Session-A replay-only memory",
+            "dp-eu-vendor-intake",
+            "vendor_scout",
+            {"sourceClass": "agent_private", "status": "active"},
+        )
+        await client_a.memory_promote(added_id, "dp-eu-vendor-intake")
+        a_promoted = await client_a.memory_get_all("dp-eu-vendor-intake", promoted=True)
+        b_promoted = await client_b.memory_get_all("dp-eu-vendor-intake", promoted=True)
+        assert any(m["id"] == added_id for m in a_promoted)
+        assert all(m["id"] != added_id for m in b_promoted)
+
+    asyncio.run(_check_replay_isolation())
+
